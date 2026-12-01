@@ -37,13 +37,24 @@
   </form>
 </details>
 
-{% if needs_resume %}
+{% if failed %}
+<div class="notice warn resume-box retry-box" role="alert">
+  <span>{{ failed.message }}{% if failed.q %} (찾으신 내용: "{{ failed.q }}"){% endif %}</span>
+  <form method="post" action="{{ url_for('agent_ask') }}" class="inline js-stream"
+        data-stream="{{ url_for('agent_stream') }}" data-done="{{ url_for('agent_page') }}#last">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="q" value="{{ failed.q }}">
+    <input type="hidden" name="retry" value="1">
+    <button class="btn primary">{{ retry_label }}</button>
+  </form>
+</div>
+{% elif needs_resume %}
 <div class="notice warn resume-box" role="alert">
-  <span>"{{ pending }}" 질문의 답을 만들다가 중간에 끊겼습니다. 저장된 단계부터 이어서 답할 수 있어요.</span>
+  <span>서버가 잠시 멈췄거나 통신이 끊겨 "{{ pending }}" 질문의 매물을 끝까지 찾지 못했습니다. 저장된 단계부터 이어서 찾을 수 있어요.</span>
   <form method="post" action="{{ url_for('agent_resume') }}" class="inline js-stream" data-resume="1"
         data-stream="{{ url_for('agent_stream') }}" data-done="{{ url_for('agent_page') }}#last">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <button class="btn primary">이어서 답하기</button>
+    <button class="btn primary">{{ retry_label }}</button>
   </form>
 </div>
 {% elif busy %}

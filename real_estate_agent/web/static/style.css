@@ -561,3 +561,11 @@ table.listings td:nth-child(3) { min-width: 5.5em; }
   table.listings td.price-cell .price-part { display: inline; }
   table.listings td.price-cell .price-part + .price-part::before { content: " · "; }
 }
+
+/* 서버·통신 장애로 못 찾았을 때: 이유 + [다시 찾으시겠습니까?] */
+.answer.is-error { color: var(--warn-ink); font-weight: 600; }
+.retry-btn { margin: 6px 0 2px; }
+.retry-box h1 { font-size: 1.3rem; }
+.retry-box .row { flex-wrap: wrap; gap: 8px; }
+.not-carried { margin: 10px 0 0; }
+.turn .inquiry { margin-top: 10px; }

@@ -4,6 +4,9 @@
 <section class="panel narrow">
   <h1>잠시만요</h1>
   <p>{{ message }}</p>
-  <a class="btn" href="{{ url_for('index') }}">처음으로</a>
+  <div class="row">
+    {% if retry_url %}<a class="btn primary" href="{{ retry_url }}">{{ retry_label or "다시 시도하기" }}</a>{% endif %}
+    <a class="btn" href="{{ url_for('index') }}">처음으로</a>
+  </div>
 </section>
 {% endblock %}

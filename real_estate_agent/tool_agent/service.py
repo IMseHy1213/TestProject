@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import re
 import secrets
@@ -16,6 +17,8 @@ from typing import Any, Callable, Iterator, Optional
 from .loop import ToolAgent, step_dict
 from .memory import ConversationStore, LongTermMemory, is_incomplete
 from .tools import AgentContext
+
+log = logging.getLogger(__name__)
 
 MAX_TURNS = 20  # 화면에 남길 질문/답변 수
 MODES = ("single", "multi", "distributed", "auto")  # 단일 / v0.7 멀티 / v0.8 분산(A2A) / v1.2 자동(밴딧)
@@ -151,6 +154,14 @@ class AgentService:
             raise
         return conv["cid"], self._finish(conv, result, history, getattr(runner, "mode", "single"), variant)
 
+    def retry(self, owner: str, cid: Optional[str], question: str,
+              on_event: Optional[Callable[[dict], None]] = None, mode: str = "single") -> tuple[str, dict]:
+        """장애로 못 찾은 질문을 다시: 저장된 단계가 있으면 거기부터 이어서, 없으면 처음부터 다시 물음."""
+        conv = self.open(owner, cid, reuse_recent=False) if cid else None
+        if conv and conv.get("pending") and is_incomplete(conv["history"]):
+            return self.resume(owner, conv["cid"], on_event=on_event, mode=mode)
+        return self.ask(owner, cid, question or (conv or {}).get("pending") or "", on_event=on_event, mode=mode)
+
     # ------------------------------------------------------------------ v1.2 온라인 학습·평가
     def _choose_mode(self, conv: dict, mode: str) -> tuple[str, str]:
         """'자동' 이면 이 대화에 쓸 방식을 밴딧이 고름 (한 대화 안에서는 같은 방식). 방문자 학습 모델도 연결."""
@@ -250,22 +261,27 @@ class AgentService:
 
     # ------------------------------------------------------------------ 스트리밍
     def stream(self, owner: str, cid: Optional[str], question: Optional[str] = None,
-               resume: bool = False, mode: str = "single") -> Iterator[str]:
+               resume: bool = False, mode: str = "single", retry: bool = False) -> Iterator[str]:
         """질문 처리 진행 상황을 Server-Sent Events 문자열로 차례차례 내보냄.
         (Agent 는 별도 스레드에서 돌고, 손님 화면 연결이 끊겨도 끝까지 처리·저장됨)"""
         events: queue.Queue = queue.Queue()
 
         def work() -> None:
             try:
-                if resume:
+                if retry:
+                    new_cid, turn = self.retry(owner, cid, question or "", on_event=events.put, mode=mode)
+                elif resume:
                     new_cid, turn = self.resume(owner, cid or "", on_event=events.put, mode=mode)
                 else:
                     new_cid, turn = self.ask(owner, cid, question or "", on_event=events.put, mode=mode)
                 events.put({"type": "saved", "cid": new_cid, "answer": turn["answer"]})
             except Busy as e:
-                events.put({"type": "error", "message": str(e), "busy": True})
-            except Exception as e:  # noqa: BLE001 - 화면에 오류를 알려 주고 끝냄
-                events.put({"type": "error", "message": f"처리 중 오류: {type(e).__name__}"})
+                events.put({"type": "error", "message": str(e), "busy": True, "retry": True})
+            except Exception as e:  # noqa: BLE001 - 화면에 이유와 [다시 찾으시겠습니까?] 를 보여 주고 끝냄
+                from ..failures import failure_message
+
+                log.exception("AI 상담 처리 실패")
+                events.put({"type": "error", "message": failure_message(e), "retry": True})
             finally:
                 events.put(None)
 

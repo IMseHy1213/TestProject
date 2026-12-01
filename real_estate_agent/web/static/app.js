@@ -81,12 +81,39 @@ document.querySelectorAll("form.js-stream").forEach(function (f) {
         delete running[key];
       }
       if (ev.type === "done" || ev.type === "saved") { status.textContent = "답변 정리 완료 — 화면을 새로 그립니다…"; }
-      if (ev.type === "error") { status.textContent = ev.message; status.classList.remove("muted"); }
+      if (ev.type === "error") { showRetry(ev.message); }
+    }
+
+    // 서버·통신 장애로 못 찾음: 이유 + [다시 찾으시겠습니까?] (같은 질문을 다시, 저장된 단계가 있으면 거기부터)
+    function showRetry(message) {
+      status.textContent = message;
+      status.classList.remove("muted");
+      status.classList.add("is-error");
+      f.querySelectorAll("button").forEach(function (b) { b.disabled = false; });
+      var old = live.querySelector(".retry-btn");
+      if (old) old.remove();
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn primary retry-btn";
+      btn.textContent = "다시 찾으시겠습니까?";
+      btn.addEventListener("click", function () {
+        var box = f.querySelector('input[name="q"]'), asked = data.get("q");
+        if (box && !box.value && asked) box.value = asked;
+        if (!f.querySelector('input[name="retry"]')) {
+          var h = document.createElement("input");
+          h.type = "hidden"; h.name = "retry"; h.value = "1";
+          f.appendChild(h);
+        }
+        btn.remove();
+        if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+      status.parentNode.insertBefore(btn, status.nextSibling);
     }
 
     fetch(f.dataset.stream, { method: "POST", body: data, credentials: "same-origin",
                               headers: { "X-CSRF-Token": data.get("csrf") || "" } })
       .then(function (r) {
+        if (r.status >= 500) throw new Error("server");
         if (!r.ok || !r.body) throw new Error("stream");
         var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", failed = false;
         function pump() {
@@ -115,7 +142,12 @@ document.querySelectorAll("form.js-stream").forEach(function (f) {
         }
         return pump();
       })
-      .catch(function () { f.dataset.plain = "1"; f.submit(); });
+      .catch(function (err) {
+        if (err && err.message === "stream") { f.dataset.plain = "1"; f.submit(); return; }  // 스트리밍을 못 쓰는 브라우저
+        showRetry(err && err.message === "server"
+          ? "서버에 일시적인 문제가 생겼습니다. 그래서 매물을 찾지 못했습니다."
+          : "사무실 PC(서버)와의 통신이 끊겼습니다. 와이파이 연결이나 사무실 PC가 켜져 있는지 확인해 주세요. 그래서 매물을 찾지 못했습니다.");
+      });
   });
 });
 

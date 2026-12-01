@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}다시 찾기{% endblock %}
+{% block content %}
+{#- 서버·통신 장애로 매물을 찾지 못함: 이유 + 같은 질문으로 [다시 찾으시겠습니까?] -#}
+<section class="panel narrow retry-box" role="alert">
+  <h1>매물을 찾지 못했습니다</h1>
+  <p>{{ message }}</p>
+  <p class="meta">찾으신 내용: "{{ q }}"</p>
+  <form method="post" action="{{ action }}" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="{{ field }}" value="{{ q }}">
+    <button class="btn primary">{{ label }}</button>
+    <a class="btn" href="{{ url_for('index') }}">처음으로</a>
+  </form>
+  <p class="meta small-note">계속 같은 안내가 나오면 잠시 뒤에 다시 시도하시거나 사무실로 전화 주세요.</p>
+</section>
+{% endblock %}

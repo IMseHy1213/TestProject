@@ -424,11 +424,18 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         q = (request.form.get("q") or "").strip()[:MAX_QUERY_LEN]
         if not q:
             return redirect(url_for("index"))
-        with lock:
-            agent.maybe_reconnect_llm()
-        req = agent.understand(q)  # LLM 호출은 잠금 밖에서 (느릴 수 있음)
-        with lock:
-            sess = agent.recommend(req)
+        try:
+            with lock:
+                agent.maybe_reconnect_llm()
+            req = agent.understand(q)  # LLM 호출은 잠금 밖에서 (느릴 수 있음)
+            with lock:
+                sess = agent.recommend(req)
+        except Exception as e:  # noqa: BLE001 - 서버·통신 장애: 이유 + [다시 찾으시겠습니까?]
+            from ..failures import RETRY_LABEL, failure_message
+
+            log.exception("검색 실패: %s", q[:60])
+            return render_template("retry.html", message=failure_message(e), q=q, action=url_for("search"),
+                                   field="q", label=RETRY_LABEL), 503
         session["sid"] = store.put(sess, q)
         session["source"] = agent.llm.last_used
         return redirect(url_for("result"))
@@ -581,7 +588,10 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         busy = conv["status"] == "running" and not agent_service.needs_resume(conv)
         from ..online.feedback import DOWN_REASONS
 
+        from ..failures import RETRY_LABEL
+
         return render_template("agent.html", turns=render_turns(conv["turns"], is_admin(), conv["ctx"]),
+                               failed=session.pop("agent_fail", None), retry_label=RETRY_LABEL,
                                examples=AGENT_EXAMPLES, quick_reasons=QUICK_REASONS, down_reasons=DOWN_REASONS,
                                llm_mode=agent.llm.mode(), llm_names=agent.llm.names(),
                                memory=agent_service.memory_view(owner), pending=conv.get("pending"),
@@ -606,13 +616,22 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     def agent_ask():
         """(자바스크립트가 꺼진 경우) 질문 처리 후 화면 다시 그리기."""
         q = _question()
-        if not q:
+        retry = request.form.get("retry") == "1"
+        if not q and not retry:
             return redirect(url_for("agent_page"))
         try:
-            cid, _ = agent_service.ask(visitor_owner(), session.get("cid"), q, mode=_mode())
+            if retry:
+                cid, _ = agent_service.retry(visitor_owner(), session.get("cid"), q, mode=_mode())
+            else:
+                cid, _ = agent_service.ask(visitor_owner(), session.get("cid"), q, mode=_mode())
             session["cid"] = cid
         except Busy as e:
-            session["agent_msg"] = str(e)
+            session["agent_fail"] = {"q": q, "message": str(e)}
+        except Exception as e:  # noqa: BLE001 - 서버·통신 장애: 이유 + [다시 찾으시겠습니까?]
+            from ..failures import failure_message
+
+            log.exception("AI 상담 실패: %s", q[:60])
+            session["agent_fail"] = {"q": q, "message": failure_message(e)}
         return redirect(url_for("agent_page") + "#last")
 
     @app.post("/agent/stream")
@@ -622,12 +641,13 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
 
         owner = visitor_owner()
         resume = request.form.get("resume") == "1"
+        retry = request.form.get("retry") == "1"
         q = _question()
-        if not q and not resume:
+        if not q and not resume and not retry:
             abort(400)
         conv = agent_service.open(owner, session.get("cid"), reuse_recent=not session.get("cid"))
         session["cid"] = conv["cid"]
-        body = agent_service.stream(owner, conv["cid"], q, resume=resume, mode=_mode())
+        body = agent_service.stream(owner, conv["cid"], q, resume=resume, mode=_mode(), retry=retry)
         return Response(stream_with_context(body), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -1289,6 +1309,17 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     @app.get("/healthz")
     def healthz():
         return jsonify(status="ok")
+
+    @app.errorhandler(500)
+    def server_error(e):
+        """예상하지 못한 서버 오류: 손님에게는 이유 한 줄 + 다시 시도 (자세한 내용은 logs/ 에만)."""
+        from ..failures import RETRY_LABEL, failure_message
+
+        original = getattr(e, "original_exception", None) or e
+        log.error("서버 오류 (%s %s): %r", request.method, request.path, original)
+        retry_url = request.path if request.method == "GET" else (request.referrer or url_for("index"))
+        return render_template("error.html", message=failure_message(original), retry_url=retry_url,
+                               retry_label=RETRY_LABEL if request.method == "POST" else "다시 시도하기"), 500
 
     @app.errorhandler(400)
     @app.errorhandler(403)
