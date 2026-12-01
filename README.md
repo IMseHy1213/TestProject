@@ -556,6 +556,14 @@ AI 가 틀리거나 멈추거나, 서버 일부가 고장 나도 **손님은 항
 > 키는 비밀번호와 같으니 카톡·메일로 보내거나 다른 파일에 복사하지 마세요.
 > 키를 찾는 순서: `my_api_key.py` → `.env` → 시스템 환경변수
 
+### OpenRouter 키를 받은 경우 (`sk-or-v1-…`)
+
+OpenRouter 키는 OpenAI 키가 아닙니다. 프로그램이 키 모양(`sk-or-`)을 보고 **자동으로 OpenRouter(`https://openrouter.ai/api/v1`)로** 보냅니다.
+- 키는 위와 같은 칸(관리자 화면 "AI 연결" → GPT API 키, 또는 `my_api_key.py` 의 `OPENAI_API_KEY`)에 넣으면 됩니다.
+- 모델 이름은 `gpt-6-luna-20260922` 처럼 넣어도 되고 `openai/gpt-6-luna-20260922` 처럼 넣어도 됩니다 (OpenRouter 이름 앞에 붙는 `openai/` 는 자동).
+- 연결되면 터미널에 `openai(openai/gpt-6-luna-20260922) via OpenRouter` 로 나옵니다.
+- 다른 OpenAI 호환 서버를 쓰려면 `.env` 에 `OPENAI_BASE_URL=주소` 를 적습니다.
+
 ### GPT 와 Claude 를 골고루 쓰기
 
 GPT 키와 Claude(Anthropic) 키를 **둘 다** 넣으면 자동으로 두 AI 를 번갈아 씁니다.

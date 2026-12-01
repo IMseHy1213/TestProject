@@ -3,6 +3,9 @@
 API 키: 환경변수 OPENAI_API_KEY  (.env 파일에 넣으세요. 코드나 GitHub 에는 절대 넣지 마세요)
 모델  : 환경변수 OPENAI_MODEL (기본 gpt-6-luna-20260922)
 
+- OpenRouter 키(sk-or-…)면 OpenRouter(https://openrouter.ai/api/v1) 로 보냄. OpenAI 서버에 보내면
+  'API 키가 올바르지 않습니다'(401) 가 남. OpenRouter 는 Chat Completions 형식, 모델 이름은 'openai/gpt-…'.
+  다른 OpenAI 호환 서버는 OPENAI_BASE_URL 로 주소를 지정.
 - 지정한 모델 이름이 계정에 없으면, 계정에서 쓸 수 있는 GPT 모델 목록을 조회해 가장 알맞은 것을
   자동으로 고르고 화면/로그에 알려줍니다. (`python main.py llm-check` 로 미리 확인 가능)
 - GPT-5 계열은 답을 쓰기 전에 내부 추론에 토큰을 쓰므로, 출력 토큰 한도를 넉넉히 잡고
@@ -54,15 +57,44 @@ def _is_quota_error(e: Exception) -> bool:
     return code == "insufficient_quota" or "insufficient_quota" in str(e) or "exceeded your current quota" in str(e)
 
 
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+
+def endpoint() -> tuple[str, str]:
+    """(보낼 주소, 종류: 'openai' / 'openrouter' / 'compatible'). 주소가 '' 이면 OpenAI 기본 주소."""
+    import os
+
+    base = os.getenv("OPENAI_BASE_URL", "").strip().rstrip("/")
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not base and key.startswith("sk-or-"):  # OpenRouter 키 -> OpenRouter 로 (OpenAI 로 보내면 401)
+        base = OPENROUTER_BASE_URL
+    if not base:
+        return "", "openai"
+    return base, ("openrouter" if "openrouter.ai" in base else "compatible")
+
+
+def openrouter_model(model: str) -> str:
+    """OpenRouter 모델 이름은 '제공사/모델' ('gpt-6-luna-20260922' -> 'openai/gpt-6-luna-20260922')."""
+    model = model.strip()
+    if "/" in model or not model:
+        return model
+    prefix = "anthropic/" if model.startswith("claude") else "google/" if model.startswith("gemini") else "openai/"
+    return prefix + model
+
+
 def pick_model(available: list[str], wanted: str) -> Optional[str]:
     """계정에서 쓸 수 있는 모델 중 wanted 와 가장 가까운 채팅용 GPT 모델을 고름."""
-    chat = [m for m in available if m.startswith("gpt-")
+    short = lambda m: m.split("/")[-1]  # OpenRouter: 'openai/gpt-5' -> 'gpt-5'
+    chat = [m for m in available if short(m).startswith("gpt-")
             and not re.search(r"(audio|realtime|transcribe|tts|image|search|embedding|instruct)", m)]
     if not chat:
         return None
     if wanted in chat:
         return wanted
-    wanted_l = wanted.lower()
+    same = [m for m in chat if short(m) == short(wanted)]
+    if same:
+        return same[0]
+    wanted_l = short(wanted).lower()
     # 1) 'luna' 처럼 이름 일부가 같은 모델
     for token in re.split(r"[-_.\s]+", wanted_l):
         if token and not token.isdigit() and token not in {"gpt"}:
@@ -96,6 +128,10 @@ class OpenAILLM(LLMClient):
         self._client = client
         self._sdk = None
         self._load_lock = threading.Lock()
+        self.base_url, self.via = endpoint() if client is None else ("", "openai")
+        if self.via == "openrouter":
+            model = openrouter_model(model)
+        self.chat_api = self.via != "openai"  # OpenRouter·호환 서버는 Chat Completions
         self.model = model
         self.requested_model = model
         self._use_reasoning = True
@@ -118,8 +154,14 @@ class OpenAILLM(LLMClient):
             sdk = self._openai
             with self._load_lock:
                 if self._client is None:
+                    kwargs: dict[str, Any] = {"timeout": 90.0, "max_retries": 1}
+                    if self.base_url:
+                        kwargs["base_url"] = self.base_url
+                    if self.via == "openrouter":  # 선택 항목: OpenRouter 사용 기록에 보이는 앱 이름
+                        kwargs["default_headers"] = {"HTTP-Referer": "http://localhost:8000",
+                                                     "X-Title": "Real Estate Recommendation Agent"}
                     try:
-                        self._client = sdk.OpenAI(timeout=90.0, max_retries=1)
+                        self._client = sdk.OpenAI(**kwargs)
                     except Exception as e:  # 키가 잘못된 형식 등
                         raise LLMUnavailable(f"OpenAI 클라이언트 생성 실패: {e}", permanent=True) from e
         return self._client
@@ -148,6 +190,14 @@ class OpenAILLM(LLMClient):
 
     # ------------------------------------------------------------------ 도구 호출 (Function calling)
     def tool_step(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int = 1500) -> ToolTurn:
+        if self.chat_api:
+            chat = [{"role": "system", "content": system}] + to_chat_messages(messages)
+            params = {"messages": chat, "max_tokens": min(max(max_tokens + REASONING_ALLOWANCE, MIN_OUTPUT_TOKENS),
+                                                          MAX_OUTPUT_TOKENS)}
+            if tools:
+                params["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                                     "parameters": t["parameters"]}} for t in tools]
+            return from_chat_response(self._chat_request(params, json_mode=False))
         params: dict[str, Any] = {
             "instructions": system,
             "input": to_openai_input(messages),
@@ -161,6 +211,14 @@ class OpenAILLM(LLMClient):
 
     # ------------------------------------------------------------------ 내부
     def _call(self, system: str, user: str, max_tokens: int, json_mode: bool) -> str:
+        if self.chat_api:
+            params = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                      "max_tokens": min(max(max_tokens + REASONING_ALLOWANCE, MIN_OUTPUT_TOKENS), MAX_OUTPUT_TOKENS)}
+            resp = self._chat_request(params, json_mode)
+            text = _chat_text(resp)
+            if not text.strip():
+                raise LLMUnavailable(f"{self._who()} 빈 응답")
+            return text
         params: dict[str, Any] = {
             "instructions": system,
             "input": user,
@@ -228,6 +286,74 @@ class OpenAILLM(LLMClient):
             except o.OpenAIError as e:
                 raise LLMUnavailable(f"OpenAI 호출 실패: {e}") from e
         raise LLMUnavailable("OpenAI 요청 재시도 실패")
+
+    def _who(self) -> str:
+        return "OpenRouter" if self.via == "openrouter" else "OpenAI"
+
+    def _chat_request(self, params: dict[str, Any], json_mode: bool) -> Any:
+        """chat.completions.create (OpenRouter·OpenAI 호환 서버) + 재시도/모델 교체/오류 분류."""
+        o = self._openai
+        for _attempt in range(4):
+            if json_mode:
+                params["response_format"] = {"type": "json_object"}
+            else:
+                params.pop("response_format", None)
+            try:
+                resp = self.client.chat.completions.create(model=self.model, **params)
+                record_usage(resp)
+                choice = (getattr(resp, "choices", None) or [None])[0]
+                if choice is not None and getattr(choice, "finish_reason", "") == "length" \
+                        and params["max_tokens"] < MAX_OUTPUT_TOKENS:
+                    params["max_tokens"] = min(params["max_tokens"] * 2, MAX_OUTPUT_TOKENS)
+                    continue
+                return resp
+            except o.NotFoundError as e:
+                if not self._resolve_model():
+                    raise LLMUnavailable(f"{self._who()} 에 모델 '{self.model}' 이 없습니다 "
+                                         f"(관리자 화면 'AI 연결' 의 모델 이름 확인)", permanent=True) from e
+            except o.BadRequestError as e:
+                msg = str(e).lower()
+                if json_mode and ("json" in msg or "response_format" in msg or "format" in msg):
+                    json_mode = False
+                    continue
+                if ("model" in msg and ("not a valid" in msg or "not found" in msg or "invalid" in msg)) \
+                        and self._resolve_model():
+                    continue
+                raise LLMUnavailable(f"{self._who()} 요청 오류: {e}") from e
+            except o.OpenAIError as e:
+                raise self._classify(e) from e
+        raise LLMUnavailable(f"{self._who()} 요청 재시도 실패")
+
+    def _classify(self, e: Exception) -> LLMUnavailable:
+        """인증·권한·한도·시간 초과·연결·서버 오류 -> 화면에 보여 줄 이유."""
+        o, who = self._openai, self._who()
+        if isinstance(e, o.AuthenticationError):
+            hint = ""
+            key = __import__("os").getenv("OPENAI_API_KEY", "")
+            if self.via == "openai" and key and not key.startswith("sk-"):
+                hint = " - OpenAI 키 형식(sk-…)이 아닙니다. 받은 키가 맞는지 확인하세요"
+            elif self.via == "openrouter":
+                hint = " - openrouter.ai 의 Keys 에서 키가 살아 있는지 확인하세요"
+            return LLMUnavailable(f"{who} API 키가 올바르지 않거나 만료되었습니다{hint}", permanent=True)
+        if isinstance(e, o.PermissionDeniedError):
+            return LLMUnavailable(f"{who} 권한 없음 (모델 접근 권한/결제 확인): {e}", permanent=True)
+        if getattr(e, "status_code", None) == 402:  # OpenRouter: 크레딧 부족
+            return LLMUnavailable(f"{who} 크레딧(잔액) 부족 - 충전 또는 결제 설정을 확인하세요",
+                                  retry_after=QUOTA_WAIT, kind="quota")
+        if isinstance(e, o.RateLimitError):
+            if _is_quota_error(e):
+                return LLMUnavailable(f"{who} 크레딧(잔액) 부족 - 충전 또는 결제 설정을 확인하세요",
+                                      retry_after=QUOTA_WAIT, kind="quota")
+            return LLMUnavailable(f"{who} 분당 요청 한도 초과 (짧은 시간에 요청이 몰림)",
+                                  retry_after=_retry_after(e, RATE_LIMIT_WAIT), kind="rate_limit")
+        if isinstance(e, o.APITimeoutError):
+            return LLMUnavailable(f"{who} 응답 시간 초과 - 잠시 후 다시 시도합니다", retry_after=20, kind="timeout")
+        if isinstance(e, o.APIConnectionError):
+            return LLMUnavailable(f"{who} 서버에 연결할 수 없습니다 (인터넷/방화벽 확인)", retry_after=60,
+                                  kind="connection")
+        if isinstance(e, o.InternalServerError):
+            return LLMUnavailable(f"{who} 서버 오류 - 잠시 후 다시 시도합니다: {e}", retry_after=20, kind="server")
+        return LLMUnavailable(f"{who} 호출 실패: {e}")
 
     def _resolve_model(self) -> bool:
         """지정 모델이 없을 때 한 번만, 계정에서 쓸 수 있는 모델로 교체."""
@@ -297,3 +423,47 @@ def from_openai_response(resp: Any) -> ToolTurn:
     if not calls and not text.strip():
         raise LLMUnavailable(f"OpenAI 빈 응답 (status={getattr(resp, 'status', '')})")
     return ToolTurn(text=text, tool_calls=calls, raw={"openai": [_dump(i) for i in output]}, provider="openai")
+
+
+# ---------------------------------------------------------------------- 공통 대화 형식 <-> Chat Completions (OpenRouter)
+def to_chat_messages(messages: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for m in messages:
+        role = m["role"]
+        if role == "user":
+            out.append({"role": "user", "content": m["content"]})
+        elif role == "assistant":
+            item: dict[str, Any] = {"role": "assistant", "content": m.get("content") or None}
+            calls = m.get("tool_calls") or []
+            if calls:
+                item["tool_calls"] = [{"id": c.id, "type": "function",
+                                       "function": {"name": c.name,
+                                                    "arguments": json.dumps(c.arguments, ensure_ascii=False)}}
+                                      for c in calls]
+            if item["content"] is None and not calls:
+                item["content"] = ""
+            out.append(item)
+        elif role == "tool":
+            out.append({"role": "tool", "tool_call_id": m["call_id"], "content": m["content"]})
+    return out
+
+
+def _chat_text(resp: Any) -> str:
+    choices = getattr(resp, "choices", None) or []
+    msg = getattr(choices[0], "message", None) if choices else None
+    return (getattr(msg, "content", None) or "") if msg is not None else ""
+
+
+def from_chat_response(resp: Any) -> ToolTurn:
+    choices = getattr(resp, "choices", None) or []
+    msg = getattr(choices[0], "message", None) if choices else None
+    calls = []
+    for i, c in enumerate(getattr(msg, "tool_calls", None) or []):
+        fn = getattr(c, "function", None)
+        args, err = parse_arguments(getattr(fn, "arguments", None))
+        calls.append(ToolCall(id=getattr(c, "id", None) or f"call_{i}", name=getattr(fn, "name", "") or "",
+                              arguments=args, parse_error=err))
+    text = _chat_text(resp)
+    if not calls and not text.strip():
+        raise LLMUnavailable("OpenRouter 빈 응답")
+    return ToolTurn(text=text, tool_calls=calls, raw={}, provider="openai")

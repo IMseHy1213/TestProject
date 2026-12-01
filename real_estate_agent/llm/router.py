@@ -141,7 +141,7 @@ class LLMRouter:
     def status(self) -> str:
         parts = []
         for c in self.clients:
-            label = f"{c.name}({getattr(c, 'model', '')})"
+            label = f"{c.name}({getattr(c, 'model', '')})" + (" via OpenRouter" if getattr(c, "via", "") == "openrouter" else "")
             wait = self._cooling(c)
             if wait:
                 label += f" - 일시 오류로 {int(wait) + 1}초 후 재시도 ({self.last_error.get(c.name, '')})"

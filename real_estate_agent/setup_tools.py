@@ -144,10 +144,10 @@ def save_key_to_code_file(key: str = "", model: str = "", anthropic_key: str = "
     if key and key.startswith("sk-ant-"):
         raise ValueError("Claude(Anthropic) 키를 GPT 칸에 넣었습니다 - Claude 키 칸에 넣어 주세요")
     if key and not _re.fullmatch(r"sk-[A-Za-z0-9_\-]{20,}", key):
-        raise ValueError("OpenAI API 키 형식이 아닙니다 ('sk-' 로 시작하는 긴 문자열)")
+        raise ValueError("GPT API 키 형식이 아닙니다 (OpenAI 'sk-…' 또는 OpenRouter 'sk-or-v1-…' 로 시작하는 긴 문자열)")
     if anthropic_key and not _re.fullmatch(r"sk-ant-[A-Za-z0-9_\-]{20,}", anthropic_key):
         raise ValueError("Claude(Anthropic) API 키 형식이 아닙니다 ('sk-ant-' 로 시작하는 긴 문자열)")
-    if model and not _re.fullmatch(r"[A-Za-z0-9._\-]{2,60}", model.strip()):
+    if model and not _re.fullmatch(r"[A-Za-z0-9._\-/:]{2,80}", model.strip()):  # OpenRouter: 'openai/gpt-…', ':free'
         raise ValueError("모델 이름 형식이 올바르지 않습니다")
     text = (KEY_FILE.read_text(encoding="utf-8") if KEY_FILE.exists()
             else KEY_FILE_EXAMPLE.read_text(encoding="utf-8") if KEY_FILE_EXAMPLE.exists()
