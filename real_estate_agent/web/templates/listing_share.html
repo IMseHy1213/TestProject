@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{#- QR·공유 링크로 연 매물 페이지 (휴대폰용): 손님 화면과 같이 지번·연락처는 가림 -#}
+<section class="share-page">
+  <h1>{{ title }}</h1>
+  <p class="meta">공유받은 매물입니다. 정확한 위치·현장 안내는 사무실로 문의해 주세요.</p>
+  <ol class="mini-cards share-cards">
+    {% for c in cards %}
+    <li class="mini">{% set rank_no = loop.index %}{% set hide_rank = cards | length == 1 %}{% include "_listing_card_body.html" %}</li>
+    {% endfor %}
+  </ol>
+  <div class="share-actions">
+    <a class="btn primary" href="tel:{{ office.phone | replace('-', '') }}">📞 중개사에게 바로 전화 ({{ office.phone }})</a>
+    <a class="btn" href="#inquiry">📝 이 매물 문의 남기기</a>
+    <a class="btn" href="{{ url_for('index') }}">다른 매물 찾기</a>
+  </div>
+  {% set qr_path = share_path %}{% set qr_title = "📱 이 매물, 다른 사람과 함께 보기" %}
+  {% set qr_lines = ["폰으로 스캔해서 가족·지인에게 매물 링크 공유하기"] %}
+  {% include "_qr_box.html" %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

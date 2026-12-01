@@ -214,3 +214,15 @@ document.querySelectorAll("a.no-match-btn").forEach(function (a) {
     if (name) setTimeout(function () { name.focus({ preventScroll: true }); }, 350);
   });
 });
+
+// 📱 휴대폰: [링크 공유하기] -> 휴대폰 공유 창(카톡·문자 등), 안 되면 링크 복사
+document.querySelectorAll(".share-link").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var url = b.getAttribute("data-share-url"), title = b.getAttribute("data-share-title") || document.title;
+    var done = b.parentNode.querySelector(".share-done");
+    if (navigator.share) { navigator.share({ title: title, url: url }).catch(function () {}); return; }
+    var show = function () { if (done) done.hidden = false; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(show, function () { window.prompt("이 링크를 복사하세요", url); });
+    else window.prompt("이 링크를 복사하세요", url);
+  });
+});

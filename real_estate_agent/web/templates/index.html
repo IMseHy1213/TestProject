@@ -30,6 +30,10 @@
   {% endif %}
 </section>
 
+{% set qr_path = url_for('index') %}{% set qr_title = "📱 휴대폰으로 이어 보기" %}
+{% set qr_lines = ["이동 중에도 스마트폰으로 간편하게 매물 보기"] %}
+<div class="qr-home">{% include "_qr_box.html" %}</div>
+
 <section class="howto">
   <div><span class="step">1</span><h3>조건을 문장으로</h3><p>지역, 예산("2억원대"), 면적("200평 정도"), 용도(전원주택·창고·농사), 원하는 특징(채광, 도로)을 적어주세요.</p></div>
   <div><span class="step">2</span><h3>1순위부터 확인</h3><p>가장 잘 맞는 매물부터 이유와 함께 보여드립니다.</p></div>

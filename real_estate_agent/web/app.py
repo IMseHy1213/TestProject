@@ -26,7 +26,7 @@ import time
 from collections import Counter, OrderedDict
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from flask import Flask, Response, abort, g, jsonify, redirect, render_template, request, send_file, session, url_for
 
@@ -301,6 +301,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         l = s.listing
         return {
             "id": l.listing_id, "office_no": l.office_no if admin else public_office_no(l.office_no),
+            "public_no": public_office_no(l.office_no),  # 휴대폰 QR 주소용 (관리자에게도 괄호 속 이름은 주소에 넣지 않음)
             "address": l.address if admin else mask_address(l.address),
             "jimok": l.jimok or "미기재", "zoning": l.zoning or "미기재",
             "area_m2": f"{l.area_m2:,.0f}", "area_pyeong": f"{l.area_pyeong:,.0f}",
@@ -318,6 +319,73 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             "contact": l.owner_contact if admin else "", "source": l.source if admin else "",
             "source_file": Path(l.source_file).name if admin and l.source_file else "",
         }
+
+    # ------------------------------------------------------------ 휴대폰으로 이어 보기 (QR · 링크 공유)
+    def phone_base() -> str:
+        """휴대폰이 열 수 있는 이 프로그램 주소. 이 PC 에서만 켰으면(--local) '' -> QR 을 보여 주지 않음."""
+        if app.config.get("BIND_HOST") != "0.0.0.0":
+            return ""
+        host = (request.host or "").split(":")[0]
+        if host and host not in {"localhost", "127.0.0.1", "::1"}:
+            return request.host_url.rstrip("/")  # 이미 와이파이 주소로 들어옴 (휴대폰·다른 PC)
+        from ..mobile import phone_urls
+
+        urls = phone_urls(app.config.get("BIND_PORT", 8000))
+        return urls[0] if urls else ""
+
+    _qr_cache: dict[str, str] = {}
+
+    def share_qr(path: str) -> Optional[dict]:
+        """화면에 넣을 QR: {'url': 휴대폰 주소, 'svg': QR 그림}. 휴대폰이 열 수 없으면 None."""
+        base = phone_base()
+        if not base:
+            return None
+        url = base + path
+        if url not in _qr_cache:
+            from ..mobile import qr_svg
+
+            if len(_qr_cache) > 300:
+                _qr_cache.clear()
+            _qr_cache[url] = qr_svg(url)
+        return {"url": url, "svg": _qr_cache[url]}
+
+    @app.context_processor
+    def inject_share():
+        return {"share_qr": share_qr}
+
+    def public_map() -> dict[str, Any]:
+        """손님에게 보이는 매물번호 -> 매물 (매물번호 없는 매물은 손님 화면에 없음)."""
+        return {public_office_no(l.office_no): l for l in agent.customer_listings() if l.office_no}
+
+    @app.get("/m/<path:no>")
+    def phone_listing(no: str):
+        """QR 로 연 매물 하나 (휴대폰에서 현장 방문·전화·문의). 손님 화면과 같이 지번·연락처는 가림."""
+        with lock:
+            l = public_map().get(no.strip()[:40])
+            card = agent_card(l.listing_id, False, []) if l else None
+        if card is None:
+            return render_template("error.html", message="이 매물은 지금 소개하지 않는 매물입니다. 사무실로 문의해 주세요.",
+                                   retry_url=url_for("index"), retry_label="다른 매물 찾기"), 404
+        kind = "공장/창고" if l.property_type == "공장" else "토지"
+        return render_template("listing_share.html", cards=[card], title=f"매물번호 {card['public_no']}",
+                               share_path=url_for("phone_listing", no=card["public_no"]),
+                               inquiry_prefill={"purpose": "찾아요", "kind": kind,
+                                                "message": f"매물번호 {card['public_no']} 문의합니다."})
+
+    @app.get("/share")
+    def phone_share():
+        """QR 로 연 여러 매물 (관심 매물·AI 상담 답의 매물) - 가족·지인에게 링크 공유."""
+        wanted = [n.strip() for n in (request.args.get("n") or "").split(",") if n.strip()][:10]
+        with lock:
+            m = public_map()
+            cards = [c for c in (agent_card(m[n].listing_id, False, []) for n in dict.fromkeys(wanted) if n in m) if c]
+        if not cards:
+            return redirect(url_for("index"))
+        nos = ",".join(c["public_no"] for c in cards)
+        return render_template("listing_share.html", cards=cards, title=f"매물 {len(cards)}건",
+                               share_path=url_for("phone_share", n=nos),
+                               inquiry_prefill={"purpose": "찾아요", "kind": "토지",
+                                                "message": f"매물번호 {nos} 문의합니다."})
 
     # ------------------------------------------------------------ 손님 화면
     @app.get("/")
@@ -543,6 +611,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         from ..tool_agent.tools import tool_id
 
         return {"id": l.listing_id, "pid": tool_id(l), "office_no": l.office_no if admin else public_office_no(l.office_no),
+                "public_no": public_office_no(l.office_no),
                 "address": l.address if admin else mask_address(l.address), "price": l.price_text,
                 "price_lines": l.price_lines,
                 "ppp": f"{l.price_per_pyeong:,.0f}" if l.price_per_pyeong else "",
@@ -591,7 +660,12 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
 
         from ..failures import RETRY_LABEL
 
-        return render_template("agent.html", turns=render_turns(conv["turns"], is_admin(), conv["ctx"]),
+        turns = render_turns(conv["turns"], is_admin(), conv["ctx"])
+        # 📱 휴대폰으로 보기: ♡ 관심 매물이 있으면 그것, 없으면 마지막 답의 매물
+        liked = [c["public_no"] for t in turns for c in t["cards"] if c.get("state") == "like" and c.get("public_no")]
+        last = [c["public_no"] for c in (turns[-1]["cards"] if turns else []) if c.get("public_no")]
+        share_nos = list(dict.fromkeys(liked or last))[:10]
+        return render_template("agent.html", turns=turns, share_nos=share_nos, share_liked=bool(liked),
                                failed=session.pop("agent_fail", None), retry_label=RETRY_LABEL,
                                examples=AGENT_EXAMPLES, quick_reasons=QUICK_REASONS, down_reasons=DOWN_REASONS,
                                llm_mode=agent.llm.mode(), llm_names=agent.llm.names(),

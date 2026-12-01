@@ -72,22 +72,7 @@
       <ol class="mini-cards">
         {% for c in t.cards %}
         <li class="mini">
-          <div class="mini-head">
-            <span class="mini-rank">{{ loop.index }}</span>
-            <span class="mini-no">{% if c.office_no %}매물번호 <strong>{{ c.office_no }}</strong>{% else %}매물번호 미등록{% endif %}</span>
-            {% for b in c.badges %}<span class="badge{% if '어려움' in b or b == '제외' %} warn{% endif %}">{{ b }}</span>{% endfor %}
-          </div>
-          <p class="mini-addr">{% if c.kind %}<span class="tag kind">{{ c.kind }}</span> {% endif %}{{ c.address }}{% if c.use_tag %} <span class="tag use">{{ c.use_tag }}</span>{% endif %}</p>
-          <dl class="mini-facts">
-            <div class="price-box{% if c.price_lines|length > 1 %} wide{% endif %}"><dt>가격</dt><dd class="price">{% for p in c.price_lines %}<span class="pl">{{ p }}</span>{% endfor %}{% if c.ppp and not c.kind %}<small>평당 {{ c.ppp }}만원</small>{% endif %}</dd></div>
-            <div><dt>{% if c.kind %}대지면적{% else %}면적{% endif %}</dt><dd>{{ c.pyeong }}평<small>{{ c.m2 }}㎡</small></dd></div>
-            {% if c.building_pyeong %}<div><dt>건물면적</dt><dd>{{ c.building_pyeong }}평<small>{{ c.building_m2 }}㎡</small></dd></div>{% endif %}
-            <div><dt>지목</dt><dd>{{ c.jimok }}</dd></div>
-            <div><dt>용도지역</dt><dd>{{ c.zoning }}</dd></div>
-          </dl>
-          {% if c.features %}
-          <ul class="mini-feat">{% for f in c.features %}<li>{{ f }}</li>{% endfor %}</ul>
-          {% endif %}
+          {% set rank_no = loop.index %}{% include "_listing_card_body.html" %}
           {% if is_admin %}<p class="mini-admin">연락처 {{ c.contact or "-" }} · <a href="{{ url_for('admin_listing_edit', id=c.id) }}">수정</a></p>{% endif %}
           <div class="mini-actions">
             {% if c.state == "like" %}<span class="badge">♡ 관심 매물</span>
@@ -169,6 +154,13 @@
     </div>
   </article>
 </div>
+
+{% if share_nos %}
+  {% set qr_path = url_for('phone_share', n=share_nos | join(',')) %}
+  {% set qr_title = ("📱 ♡ 관심 매물 " if share_liked else "📱 방금 보여드린 매물 ") ~ (share_nos | length) ~ "건, 휴대폰으로 보기" %}
+  {% set qr_lines = ["이동 중에도 스마트폰으로 간편하게 매물 보기", "폰으로 스캔해서 가족·지인에게 매물 링크 공유하기"] %}
+  {% include "_qr_box.html" %}
+{% endif %}
 
 <form method="post" action="{{ url_for('agent_ask') }}" class="search agent-ask js-stream"
       data-stream="{{ url_for('agent_stream') }}" data-done="{{ url_for('agent_page') }}#last">
