@@ -21,7 +21,7 @@ import json
 import time
 from typing import Any, Callable, Optional
 
-from .loop import (SYSTEM_PROMPT, AgentResult, NOT_FOUND_MESSAGE, Step, ToolAgent, _asks_buildable, _call,
+from .loop import (SYSTEM_PROMPT, AgentResult, NOT_FOUND_MESSAGE, missing_from, Step, ToolAgent, _asks_buildable, _call,
                    _loads, _purpose_in, _wants_compare, rule_answer)
 from .tools import AgentContext, Tool, ToolError, brief
 from ..llm import ToolTurn
@@ -174,10 +174,19 @@ class MultiAgent:
                     continue
                 notes.add(s.summary)
             steps.append(s)
-        result = AgentResult(sup.question, sup.answer, steps, ids[:6], sup.policy, sup.stopped,
+        words, kinds = missing_from(self.done)
+        if not kinds and search:
+            words, kinds = search.missing_words, search.missing_kinds
+        answer = sup.answer
+        if kinds:  # '아파트 있어?' -> 저희 부동산에 존재하지 않습니다 + 화면에 매물 접수 폼
+            from ..recommender import not_carried_message
+
+            answer, ids = not_carried_message(words), []
+        result = AgentResult(sup.question, answer, steps, ids[:6], sup.policy, sup.stopped,
                              sup.total_ms, sup.run_id, badges, trace_id=sup.trace_id,
                              span_id=sup.span_id,
-                             decisions=sup.decisions + sum(r.decisions for r in (search, analysis) if r))
+                             decisions=sup.decisions + sum(r.decisions for r in (search, analysis) if r),
+                             missing_words=words, missing_kinds=kinds)
         if self.log_dir:
             self.supervisor.log_dir = self.log_dir
             try:

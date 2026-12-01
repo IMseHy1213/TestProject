@@ -146,6 +146,8 @@ def lease_fit(l: LandListing, req: CustomerRequirement, tol: float = 0.0) -> Opt
 
 def hard_filter(l: LandListing, req: CustomerRequirement, opt: RecommendOptions) -> Optional[str]:
     """제외 사유를 반환 (통과하면 None)."""
+    if getattr(req, "missing_kinds", None):
+        return "취급하지 않는 종류"  # '아파트 찾아요' 에 엉뚱한 땅·공장을 보여 주지 않음
     if l.status in {"계약완료", "보류"}:
         return f"상태 '{l.status}'"
     if req.property_types and l.property_type not in req.property_types:
@@ -366,6 +368,11 @@ RELAX_STEPS = [
 ]
 NOT_FOUND_MESSAGE = "해당 조건에 맞는 매물이 없습니다."  # 처음부터 맞는 매물이 없을 때
 EXHAUSTED_MESSAGE = "해당 조건에 맞는 매물은 더 이상 없습니다."  # 보여주다가 다 떨어졌을 때
+
+
+def not_carried_message(words: list[str]) -> str:
+    """손님이 찾는 종류(아파트 등)를 사무실이 다루지 않을 때."""
+    return f"죄송합니다. '{', '.join(words)}' 매물은 저희 부동산에 존재하지 않습니다."
 
 
 def rank(listings: list[LandListing], req: CustomerRequirement, opt: Optional[RecommendOptions] = None,

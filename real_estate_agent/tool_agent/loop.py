@@ -52,6 +52,8 @@ SYSTEM_PROMPT = """당신은 충북 음성의 토지·공장 전문 공인중개
 
 규칙
 - 매물 정보는 반드시 도구 결과(관찰)에서만 가져오세요. 도구로 확인하지 않은 매물·가격·면적을 지어내지 마세요.
+- 검색 결과에 '취급_안_함' 이 있으면 (아파트·상가·원룸 등 사무실이 다루지 않는 종류) 다른 매물을 권하지 말고
+  '안내' 문장 그대로 답하세요. 화면에 매물 접수 폼이 함께 나옵니다.
 - 매물을 찾을 때는 search_listings, 자세히 볼 때 get_listing, 지을 수 있는지 물으면 check_land_use,
   여러 매물을 비교하면 compare_listings, 손님이 마음에 든다/싫다고 하면 record_feedback 을 쓰세요.
 - 도구가 오류를 돌려주면 오류 내용을 읽고 인자를 고쳐 다시 시도하세요. 같은 호출을 반복하지 마세요.
@@ -113,6 +115,8 @@ class AgentResult:
     decisions: int = 0        # v0.4: 판단 횟수 (AI 모드라면 AI 호출 수)
     trace_id: str = ""        # v1.1: 이 질문의 추적 id (관리자 '관측' 화면에서 단계별 시간 확인)
     span_id: str = ""         # v1.2: 이 질문의 맨 위 span (손님 평가를 같은 trace 에 이어 붙일 때)
+    missing_words: list[str] = field(default_factory=list)  # 다루지 않는 종류를 찾음 ('아파트') -> 화면에 매물 접수 폼
+    missing_kinds: list[str] = field(default_factory=list)
 
     @property
     def tool_calls(self) -> int:
@@ -504,6 +508,13 @@ def _fact(x: dict, kind: str) -> str:
     return f"{kind_txt}{x['가격']}, {_area_text(x)}"
 
 
+def missing_from(done: list[tuple[str, dict]]) -> tuple[list[str], list[str]]:
+    """이번 질문의 마지막 매물 검색이 '다루지 않는 종류' 였으면 (손님이 쓴 말, 매물 접수 폼 종류)."""
+    search = next((o for n, o in reversed(done) if n == "search_listings" and o.get("ok")), None)
+    res = (search or {}).get("result", {})
+    return list(res.get("취급_안_함_말") or []), list(res.get("취급_안_함") or [])
+
+
 def rule_answer(question: str, done: list[tuple[str, dict]]) -> str:
     """도구 결과만으로 짧은 요약 답변 (LLM 없이). 매물 상세는 화면의 카드가 보여줌."""
     search = next((o for n, o in reversed(done) if n == "search_listings" and o.get("ok")), None)
@@ -517,6 +528,8 @@ def rule_answer(question: str, done: list[tuple[str, dict]]) -> str:
     found = res.get("매물", [])
     if res.get("다시_확인"):  # '정말 없어?' -> 없으면 왜 없는지까지
         return _recheck_answer(res, {x["id"]: x.get("매물번호") or x.get("표시이름") or x["id"] for x in found})
+    if search and res.get("취급_안_함"):  # '아파트 있어?' -> 저희 부동산에 없음 (화면에 매물 접수 폼)
+        return res["안내"]
     if search and not found:
         return NOT_FOUND_MESSAGE
     names = {x["id"]: x.get("매물번호") or x.get("표시이름") or x["id"] for x in found}
@@ -821,9 +834,16 @@ class ToolAgent:
         badges = {}
         for key, values in listing_badges(done).items():  # 도구 id(공개용) -> 실제 매물 id
             badges[self.registry.resolve(key) or key] = values
-        result = AgentResult(question, answer or NOT_FOUND_MESSAGE, steps, self._cards(done, answer, seen_before), policy,
+        words, kinds = missing_from(done)
+        if kinds:  # AI 가 다르게 말해도 '저희 부동산에 존재하지 않습니다' 로 (엉뚱한 매물 카드도 없음)
+            from ..recommender import not_carried_message
+
+            answer = not_carried_message(words)
+        result = AgentResult(question, answer or NOT_FOUND_MESSAGE, steps,
+                             [] if kinds else self._cards(done, answer, seen_before), policy,
                              stopped, round((time.perf_counter() - started) * 1000, 1), uuid.uuid4().hex[:12],
-                             badges, decisions=getattr(self, "_last_decisions", 0))
+                             badges, decisions=getattr(self, "_last_decisions", 0),
+                             missing_words=words, missing_kinds=kinds)
         if self.memory and self.owner:  # 장기 기억 갱신 (새로 찾은 조건, 관심/제외 매물)
             self.memory.update_after(self.owner, self.ctx, self.ctx.run_searches)
         self.last_run_searches = list(self.ctx.run_searches)  # v0.8: 원격 Agent 가 장기 기억 갱신용으로 돌려줌

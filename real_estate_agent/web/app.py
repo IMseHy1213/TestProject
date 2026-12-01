@@ -42,7 +42,7 @@ from ..models import JIMOK_TYPES
 from ..requirement_parser import ZONING_TYPES
 from ..config import PROJECT_ROOT, Settings, get_settings, is_sample_data
 from ..models import DEAL_TYPES, PROPERTY_TYPES, format_price
-from ..recommender import EXHAUSTED_MESSAGE, NOT_FOUND_MESSAGE, RecommendationSession
+from ..recommender import EXHAUSTED_MESSAGE, NOT_FOUND_MESSAGE, RecommendationSession, not_carried_message
 
 log = logging.getLogger(__name__)
 
@@ -455,6 +455,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             learning=learning, reordered=reordered, quick_reasons=QUICK_REASONS,
             can_prev=bool(sess.history), pref=sess.opt.pref, listing_count=len(agent.customer_listings()),
             not_found_message=NOT_FOUND_MESSAGE, exhausted_message=EXHAUSTED_MESSAGE,
+            not_carried_message=not_carried_message,
             ai_summary=getattr(sess.opt.pref, "ai_summary", ""), ai_changes=ai_changes,
             ai_on=agent.llm.available,
         )

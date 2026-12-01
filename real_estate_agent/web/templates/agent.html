@@ -100,7 +100,12 @@
         {% endfor %}
       </ol>
       {% endif %}
-      {% if t.cards or '매물이 없습니다' in t.answer or '더 이상 없습니다' in t.answer %}
+      {% if loop.last and t.missing_kinds %}
+      <p class="notice warn not-carried" role="status">아래 <strong>매물 접수</strong>에 남겨 주시면 사무실에서 확인하고 연락드리겠습니다.</p>
+      {% with inquiry_prefill={"purpose": "찾아요", "kind": t.missing_kinds[0],
+                               "kind_other": (t.question[:20] if t.missing_kinds[0] == "기타" else ""),
+                               "message": "AI 상담에서 찾던 매물: " ~ t.question} %}{% include "_inquiry_form.html" %}{% endwith %}
+      {% elif t.cards or '매물이 없습니다' in t.answer or '더 이상 없습니다' in t.answer %}
       <p class="no-match">혹시 마음에 드시는 매물이 없으신가요?
         <a href="#inquiry" class="no-match-btn" data-inquiry-from="{{ t.question }}" title="매물 접수 폼 열기"
            aria-label="매물 접수 폼 열기">▶</a></p>
@@ -185,4 +190,5 @@
 </div>
 {% endif %}
 {% endblock %}
+{% block after_office %}{% if not (turns and turns[-1].missing_kinds) %}{{ super() }}{% endif %}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

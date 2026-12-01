@@ -180,7 +180,7 @@ def test_region_not_in_inventory_returns_nothing():
         req = RequirementParser(None, ["양평군", "여주시"]).parse(q)
         assert req.regions, q
         ranked, _, stats = rank(LISTINGS, req, today=TODAY)
-        assert ranked == [] and stats.get("지역 불일치"), q
+        assert ranked == [] and (stats.get("지역 불일치") or stats.get("취급하지 않는 종류")), q  # '전원주택'(집)은 취급 안 함
 
 
 def test_province_search_matches_cities():
@@ -244,7 +244,7 @@ def test_parse_price_band_and_sunlight():
     assert req.regions == ["음성군"]
     assert (req.budget_min, req.budget_max) == (20000, 29999)
     assert "채광" in req.keywords
-    assert req.notes and "아파트" in req.notes[0]
+    assert req.missing_words == ["아파트"] and req.missing_kinds == ["아파트"]  # 아파트는 저희 부동산에 없음
     # 보유 매물에 없는 군도 붙여쓰기로 인식
     assert parse_rule_based("괴산군햇빛 잘 드는 밭").regions == ["괴산군"]
     req = parse_rule_based("200평대 1억 5천만원대")

@@ -19,7 +19,7 @@ from typing import Any, Callable, Optional
 from ..land_use import RULES as USE_RULES
 from ..land_use import check_use
 from ..models import PYEONG_M2, CustomerRequirement, LandListing, ScoredListing, format_price
-from ..recommender import NOT_FOUND_MESSAGE
+from ..recommender import NOT_FOUND_MESSAGE, not_carried_message
 
 MAX_OBSERVATION_CHARS = 6000
 PURPOSES = sorted(USE_RULES)
@@ -286,7 +286,12 @@ def requirement_from_args(agent, given: dict[str, Any]) -> CustomerRequirement:
         req.area_max_m2 = area_max_pyeong * PYEONG_M2
     if keywords:
         req.keywords = list(dict.fromkeys(req.keywords + list(keywords)))
-    if property_type:
+    if property_type and property_type not in {"토지", "공장"}:  # AI 가 '아파트' 같은 종류를 그대로 넘긴 경우
+        from ..requirement_parser import not_carried_kinds
+
+        words, kinds = not_carried_kinds(property_type)
+        req.missing_words, req.missing_kinds = (words, kinds) if kinds else ([property_type], ["기타"])
+    elif property_type:
         req.property_types = [property_type]
         if property_type == "공장" and req.purpose == "공장" and not purpose:
             req.purpose = ""
@@ -513,6 +518,8 @@ def build_tools(reg: ToolRegistry) -> list[Tool]:
             ctx.last_regions, ctx.region_focus = [], ""
         req = requirement_from_args(agent, given)
         req.customer_name = ctx.customer
+        if said and said.missing_kinds and not req.missing_kinds:  # 이번 질문이 '아파트는 없어?' 처럼 다루지 않는 종류
+            req.missing_words, req.missing_kinds = said.missing_words, said.missing_kinds
         session = agent.recommend(req, pref_key=ctx.pref_key or None)  # v1.2: 이 방문자에게서 배운 중요도로 점수
         ranked = [s for s in session.ranked if s.listing.listing_id not in ctx.rejected]
         leasing = req.deal in {"임대", "임대만"} or bool(req.deposit_max or req.rent_max)
@@ -538,7 +545,12 @@ def build_tools(reg: ToolRegistry) -> list[Tool]:
                                "거래_바꿈": switched_deal or None, "종류_바꿈": switched_kind or None,
                                "조건에_맞는_매물_수": len(ranked),
                                "매물": [brief(s.listing, s) for s in shown]}
-        if not ranked:
+        if req.missing_kinds:  # 다루지 않는 종류 (아파트 등): 매물 없음 + 매물 접수 폼 안내
+            out["안내"] = not_carried_message(req.missing_words)
+            out["취급_안_함"] = req.missing_kinds
+            out["취급_안_함_말"] = req.missing_words
+            out["다음_할_일"] = "손님께 화면 아래 '매물 접수' 에 남겨 주시면 사무실에서 연락드린다고 안내"
+        elif not ranked:
             out["안내"] = NOT_FOUND_MESSAGE
         if req.notes:
             out["참고"] = req.notes

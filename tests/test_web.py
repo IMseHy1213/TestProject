@@ -75,9 +75,8 @@ def test_ai_pause_short_for_customer_reason_only_for_admin(make_client, monkeypa
 
 def test_search_shows_first_then_next(make_client):
     c = make_client()
-    html = search(c, "음성군채광이 좋은 2억원대 아파트를 보여줘").get_data(as_text=True)
+    html = search(c, "음성군채광이 좋은 2억원대 땅을 보여줘").get_data(as_text=True)
     assert "1순위" in html and "음성군" in html and "2억원~2억 9,999만원" in html
-    assert "아파트" in html  # 토지 외 매물 안내
     assert "210-3" not in html and "010-" not in html  # 지번·연락처 숨김
     html = act(c, "next").get_data(as_text=True)
     assert "2순위" in html
@@ -309,3 +308,28 @@ def test_office_info_on_every_page(make_client):
         html = c.get(path).get_data(as_text=True)
         assert "충청북도 음성군 대소읍 오태로 137번길 13" in html and 'href="tel:0438775242"' in html
         assert "월~토 10:00 ~ 21:00" in html and "일요일 10:00 ~ 18:00" in html
+
+
+def test_not_carried_kind_shows_message_and_inquiry_form(make_client):
+    """'아파트' 처럼 사무실이 다루지 않는 종류: 엉뚱한 땅을 보여 주지 않고 안내 + 종류를 고른 매물 접수 폼."""
+    c = make_client()
+    html = search(c, "음성군 2억원대 아파트를 보여줘").get_data(as_text=True)
+    assert "&#39;아파트&#39; 매물은 저희 부동산에 존재하지 않습니다." in html or "'아파트' 매물은 저희 부동산에 존재하지 않습니다." in html
+    assert "1순위" not in html
+    assert html.count('id="inquiry"') == 1  # 폼은 한 번만 (아래 기본 폼 대신 이 자리에)
+    assert 'value="아파트" required checked' in html and "찾던 매물: 음성군 2억원대 아파트를 보여줘" in html
+    html = search(c, "음성군에 전원주택 지을 땅").get_data(as_text=True)  # 짓는 '땅' 은 취급
+    assert "1순위" in html and "존재하지 않습니다" not in html
+
+
+def test_not_carried_kind_in_ai_consultation(make_client):
+    c = make_client()
+    tok = csrf(c, "/agent")
+    html = c.post("/agent/ask", data={"q": "빌라 매매 있어요?", "csrf": tok}, follow_redirects=True).get_data(as_text=True)
+    assert "매물은 저희 부동산에 존재하지 않습니다." in html and "빌라" in html
+    assert html.count('id="inquiry"') == 1 and 'value="다가구/다세대" required checked' in html
+    assert "AI 상담에서 찾던 매물: 빌라 매매 있어요?" in html
+    html = c.post("/agent/ask", data={"q": "음성군 땅 있어?", "csrf": csrf(c, "/agent")},
+                  follow_redirects=True).get_data(as_text=True)
+    assert 'value="다가구/다세대" required checked' not in html  # 다음 질문에는 폼이 원래 자리(아래)로
+    assert html.count('id="inquiry"') == 1

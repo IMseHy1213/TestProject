@@ -10,7 +10,8 @@
     {% if inquiry and inquiry.errors %}
       <div class="notice warn" role="alert"><ul>{% for e in inquiry.errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
     {% endif %}
-    {% set v = (inquiry['values'] if inquiry and inquiry['values'] else {}) %}
+    {# inquiry_prefill: '아파트 있어?' 처럼 다루지 않는 종류를 찾았을 때 종류·문의 내용을 미리 채움 #}
+    {% set v = (inquiry['values'] if inquiry and inquiry['values'] else (inquiry_prefill or {})) %}
     <form method="post" action="{{ url_for('inquiry_submit') }}" class="inquiry-form">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <input type="hidden" name="back" value="{{ request.path }}">

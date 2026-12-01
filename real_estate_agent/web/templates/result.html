@@ -114,6 +114,15 @@
 </details>
 {% endif %}
 
+{% elif req.missing_kinds %}
+<article class="card empty not-carried">
+  <h2>{{ not_carried_message(req.missing_words) }}</h2>
+  <p>아래 <strong>매물 접수</strong>에 남겨 주시면 사무실에서 확인하고 연락드리겠습니다.</p>
+  {% with inquiry_prefill={"purpose": "찾아요", "kind": req.missing_kinds[0],
+                           "kind_other": (query[:20] if req.missing_kinds[0] == "기타" else ""),
+                           "message": "찾던 매물: " ~ query} %}{% include "_inquiry_form.html" %}{% endwith %}
+  <div class="row"><a class="btn" href="{{ url_for('index') }}">처음으로</a></div>
+</article>
 {% else %}
 <article class="card empty">
   {% if rank > 1 %}
@@ -154,4 +163,5 @@
 </article>
 {% endif %}
 {% endblock %}
+{% block after_office %}{% if not (req and req.missing_kinds) %}{{ super() }}{% endif %}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

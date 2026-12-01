@@ -221,7 +221,8 @@ class RequirementParser:
         if req is None:
             req = parse_rule_based(text, self.known_regions)
         req.raw_text = text
-        req.notes = non_land_notes(text)
+        req.missing_words, req.missing_kinds = not_carried_kinds(text)
+        req.notes = [] if req.missing_kinds else non_land_notes(text)
         apply_property_terms(req, text, overwrite=req.property_types == [] and not req.deal)
         if customer_name:
             req.customer_name = customer_name
@@ -642,6 +643,38 @@ def _price_band(t: str) -> Optional[tuple[int, int]]:
         lo = int(m.group(1)) * 1000
         return lo, lo + 999
     return None
+
+
+# 사무실이 다루지 않는 매물 종류 (손님이 쓴 말 -> 매물 접수 폼의 종류). 토지·공장(창고) 만 취급
+_NOT_CARRIED = [
+    (r"아파트", "아파트"),
+    (r"상가(?:건물)?|점포", "상가"),
+    (r"빌라|다세대|다가구|연립", "다가구/다세대"),
+    (r"원룸|투룸|쓰리룸|오피스텔", "원/투룸"),
+    (r"(?:전원|단독|시골|농가)\s*주택|주택|시골집|촌집", "전원(단독)주택"),
+    (r"목장", "목장"),
+    (r"펜션|모텔|숙박업소|빌딩", "기타"),
+]
+# '목장 하려는', '주택 지을' 처럼 그 용도로 쓸 '땅' 을 말하면 취급 종류(토지)
+_USE_AFTER = r"(?!\s*(?:을|를|이|가|도|으로|로)?\s*(?:하려|하기|할\s|운영|용(?![가-힣])|지을|짓|부지|터(?![가-힣])|자리))"
+_CARRIED_WORDS = re.compile(r"땅|토지|부지|임야|농지|전답|공장|창고|지을|짓|지으|세울|건축할")
+
+
+def not_carried_kinds(text: str) -> tuple[list[str], list[str]]:
+    """(손님이 쓴 말들, 매물 접수 폼 종류들). 땅·공장도 함께 찾거나 '아파트 말고' 면 빈 목록."""
+    if not text or _CARRIED_WORDS.search(text):
+        return [], []
+    words: list[str] = []
+    kinds: list[str] = []
+    for pat, kind in _NOT_CARRIED:
+        for m in re.finditer(f"(?:{pat}){_USE_AFTER}", text):
+            if re.match(_NOT, text[m.end():]):
+                continue  # '아파트 말고'
+            if kind not in kinds:
+                words.append(re.sub(r"\s+", "", m.group(0)))
+                kinds.append(kind)
+            break
+    return words, kinds
 
 
 def non_land_notes(text: str) -> list[str]:

@@ -187,6 +187,9 @@ class CustomerRequirement:
     excluded_keywords: list[str] = field(default_factory=list)
     raw_text: str = ""
     notes: list[str] = field(default_factory=list)  # 해석 중 참고사항 (예: 취급하지 않는 매물 종류)
+    # 사무실이 다루지 않는 종류를 찾음 (예: 아파트) -> 매물을 보여 주지 않고 '저희 부동산에 존재하지 않습니다' + 매물 접수 폼
+    missing_words: list[str] = field(default_factory=list)  # 손님이 쓴 말 (예: '빌라')
+    missing_kinds: list[str] = field(default_factory=list)  # 매물 접수 폼의 종류 (예: '다가구/다세대')
     property_types: list[str] = field(default_factory=list)  # 찾는 매물 종류 (['공장'], ['토지']; 비면 전체)
     deal: str = ""  # '매매' (사려는 것) / '임대' (빌리려는 것) / '' (상관없음)
     deposit_max: Optional[int] = None  # 임대 보증금 상한 (만원)

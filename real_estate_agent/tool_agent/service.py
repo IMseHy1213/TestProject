@@ -316,6 +316,16 @@ class AgentService:
                 "mode": mode, "variant": variant, "trace_id": getattr(result, "trace_id", ""),
                 "span_id": getattr(result, "span_id", ""),
                 "at": datetime.now().isoformat(timespec="seconds")}
+        kinds = list(getattr(result, "missing_kinds", []) or [])
+        if not kinds and not result.listing_ids:  # 원격(A2A) 상담 결과 등: 질문 문장으로 한 번 더 확인
+            from ..requirement_parser import not_carried_kinds
+            from ..recommender import not_carried_message
+
+            words, kinds = not_carried_kinds(result.question)
+            if kinds:
+                turn["answer"] = not_carried_message(words)
+        if kinds:
+            turn["missing_kinds"] = kinds  # 화면: 이 답 아래에 매물 접수 폼 (종류를 미리 골라 둠)
         conv["turns"] = (conv["turns"] + [turn])[-MAX_TURNS:]
         self.store.save(conv["cid"], conv["owner"], history, conv["ctx"], conv["turns"], "idle", None)
         return turn
