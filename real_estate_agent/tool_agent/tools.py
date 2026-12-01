@@ -182,6 +182,8 @@ def condition_summary(req: CustomerRequirement) -> str:
         parts.append("지목 " + "·".join(req.jimok))
     if req.budget_min and req.budget_max:
         parts.append(f"{format_price(req.budget_min)}~{format_price(req.budget_max)}")
+    elif req.budget_max and "budget_max" in req.strict_limits:
+        parts.append(f"{format_price(req.budget_max + 1)} 미만")
     elif req.budget_max:
         parts.append(f"{format_price(req.budget_max)} 이하")
     elif req.budget_min:
@@ -296,6 +298,10 @@ def requirement_from_args(agent, given: dict[str, Any]) -> CustomerRequirement:
         req.rent_max = given["rent_max_manwon"]
     if req.deal in {"임대", "임대만"} and not req.deposit_max and req.budget_max and budget_max_manwon is None:
         req.deposit_max, req.budget_min, req.budget_max = req.budget_max, None, None
+    if query.strip():  # AI 가 '1억 미만' 을 budget_max_manwon=10000 으로 넘겨도 1억원은 빼도록
+        from ..requirement_parser import apply_strict_limits
+
+        apply_strict_limits(req, query)
     for r in given.get("exclude_regions") or []:
         c = canonical_region(r)
         if c not in req.excluded_regions:

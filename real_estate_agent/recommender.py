@@ -130,11 +130,16 @@ def fit_area(l: LandListing, lo: Optional[float], hi: Optional[float]) -> float:
     return min(areas, key=miss)
 
 
+def _tol(req: CustomerRequirement, name: str, tol: float) -> float:
+    """'미만'·'초과' 로 말한 항목은 허용 폭 없이 (1억 미만인데 1억원 매물이 끼지 않게)."""
+    return 0.0 if name in (getattr(req, "strict_limits", None) or []) else tol
+
+
 def lease_fit(l: LandListing, req: CustomerRequirement, tol: float = 0.0) -> Optional[str]:
     """임대 조건(보증금·월세 상한)을 넘으면 사유."""
-    if req.deposit_max and (l.deposit_manwon or 0) > req.deposit_max * (1 + tol):
+    if req.deposit_max and (l.deposit_manwon or 0) > req.deposit_max * (1 + _tol(req, "deposit_max", tol)):
         return "보증금 초과"
-    if req.rent_max and (l.monthly_rent_manwon or 0) > req.rent_max * (1 + tol):
+    if req.rent_max and (l.monthly_rent_manwon or 0) > req.rent_max * (1 + _tol(req, "rent_max", tol)):
         return "월세 초과"
     return None
 
@@ -168,14 +173,14 @@ def hard_filter(l: LandListing, req: CustomerRequirement, opt: RecommendOptions)
         return "앞서 본 매물보다 좁음"
     if opt.area_below is not None and l.area_m2 >= opt.area_below:
         return "앞서 본 매물보다 넓음"
-    if not leasing and req.budget_max and l.price_manwon > req.budget_max * (1 + opt.budget_tolerance):
+    if not leasing and req.budget_max and l.price_manwon > req.budget_max * (1 + _tol(req, "budget_max", opt.budget_tolerance)):
         return "예산 초과"
-    if not leasing and req.budget_min and l.price_manwon < req.budget_min * (1 - opt.budget_tolerance):
+    if not leasing and req.budget_min and l.price_manwon < req.budget_min * (1 - _tol(req, "budget_min", opt.budget_tolerance)):
         return "예산보다 저렴"  # '30억 이상' 을 찾는데 1억짜리를 보여주지 않음
     area = fit_area(l, req.area_min_m2, req.area_max_m2)
-    if req.area_min_m2 and area < req.area_min_m2 * (1 - opt.area_tolerance):
+    if req.area_min_m2 and area < req.area_min_m2 * (1 - _tol(req, "area_min", opt.area_tolerance)):
         return "면적 부족"
-    if req.area_max_m2 and area > req.area_max_m2 * (1 + opt.area_tolerance * 2):
+    if req.area_max_m2 and area > req.area_max_m2 * (1 + _tol(req, "area_max", opt.area_tolerance * 2)):
         return "면적 과다"
     if req.purpose:  # '창고를 지을 수 있는 토지' -> 창고를 지을 수 없는 땅은 제외
         use = check_use(l, req.purpose)

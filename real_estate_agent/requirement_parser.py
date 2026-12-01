@@ -158,6 +158,7 @@ SYSTEM_PROMPT = f"""당신은 한국 토지·공장 매물 중개 보조 AI 입�
 - zoning: 원하는 용도지역 목록. 다음 중에서만: {", ".join(ZONING_TYPES)}
 - budget_min, budget_max: 예산 (단위: 만원, 정수). "3억 정도"는 budget_max 를 약 15% 여유있게(34500) 잡으세요.
   "2억원대"는 2억 이상 3억 미만 (budget_min 20000, budget_max 29999), "5천만원대"는 5000~5999 입니다.
+  "1억 미만"·"1억보다 싼"은 1억을 포함하지 않으므로 budget_max 9999, "1억 초과"는 budget_min 10001 입니다 ("1억 이하"는 10000).
 - area_min_m2, area_max_m2: 면적 (㎡). 1평 = 3.305785㎡. "300평 정도"는 ±20%.
 - purpose: 다음 중 하나 또는 "": {", ".join(PURPOSE_KEYWORDS)}
 - need_road: 도로에 접한 땅이 필요하면 true (맹지 제외). 주택/창고/공장/근린생활 목적이면 기본 true.
@@ -224,6 +225,7 @@ class RequirementParser:
         if customer_name:
             req.customer_name = customer_name
         req = sanitize(req)
+        apply_strict_limits(req, text)  # '미만'·'초과' 는 그 값을 빼고 (AI 가 '이하' 로 읽어도)
         req.regions = narrow_regions(req.regions, self.addresses)
         # '대소면' 이라고 썼는데 지금 이름이 '대소읍' 이면 알려 줌
         for r in req.regions:
@@ -251,10 +253,10 @@ class RequirementParser:
                 )
                 new = CustomerRequirement.from_dict({**req.to_dict(), **data})
                 new.raw_text = req.raw_text + "\n[피드백] " + feedback
-                return sanitize(new)
+                return apply_strict_limits(sanitize(new), feedback)
             except LLMUnavailable as e:
                 log.info("LLM 피드백 반영 실패, 규칙 기반으로 전환: %s", e)
-        return apply_feedback_rule_based(req, feedback, self.known_regions)
+        return apply_strict_limits(apply_feedback_rule_based(req, feedback, self.known_regions), feedback)
 
 
 _EXCLUDE_TRIGGER = re.compile(r"(?:말고|빼고|제외(?:하고|한|해)?|외에|외\s*(?:지역|다른)|아닌\s*(?:곳|데|지역))")
@@ -385,6 +387,82 @@ def _money(s: str) -> Optional[int]:
     return parse_price_manwon(s.replace(" ", ""))
 
 
+_UNDER = r"\s*(?:미만|보다\s*(?:싼|싸게|저렴|적은|적게|낮은|아래|밑))"
+_OVER = r"\s*(?:초과|보다\s*(?:비싼|비싸게|많은|높은|위))"
+_DEPOSIT_UNDER = re.compile(r"보증금\s*(?:은|는|이|가|:)?\s*" + _MONEY + _UNDER)
+_RENT_UNDER = re.compile(r"(?:월세|월\s*임대료|임대료)\s*(?:은|는|이|가|:)?\s*(\d[\d,.]*\s*(?:억|천\s*만?|만)?)\s*원?" + _UNDER)
+_EPS_M2 = 0.01
+
+
+def _strict(req: CustomerRequirement, name: str) -> None:
+    if name not in req.strict_limits:
+        req.strict_limits = list(req.strict_limits) + [name]
+
+
+def apply_strict_limits(req: CustomerRequirement, text: str) -> CustomerRequirement:
+    """'1억 미만'·'300평 초과' 처럼 경계 값을 빼라는 말은 그 값을 넣지 않음 (이하·이상은 그대로 포함).
+
+    규칙 기반·AI 해석·AI 가 고른 도구 인자 모두 마지막에 이 함수를 거침 -> '1억 미만' 에 1억원 매물이 나오지 않음.
+    """
+    if not text:
+        return req
+    deposit_m, rent_m = _DEPOSIT_UNDER.search(text), _RENT_UNDER.search(text)
+    if deposit_m:
+        v = _money(deposit_m.group(1))
+        if v:
+            req.deposit_max = min(req.deposit_max or v, v - 1)
+            _strict(req, "deposit_max")
+    if rent_m:
+        raw = rent_m.group(1).replace(" ", "")
+        v = _money(raw if re.search(r"[억천만]", raw) else raw + "만")
+        if v:
+            req.rent_max = min(req.rent_max or v, v - 1)
+            _strict(req, "rent_max")
+    money_text = text
+    for m in (deposit_m, rent_m):
+        if m:
+            money_text = money_text.replace(m.group(0), " ")
+    # 이어서 '2억 이하로' 처럼 경계를 포함해 다시 말하면 예전 '미만' 표시는 지움
+    if re.search(_MONEY + r"\s*(?:이하|이내|까지|안쪽|정도|쯤|내외|선)", money_text):
+        req.strict_limits = [x for x in req.strict_limits if x != "budget_max"]
+    if re.search(_MONEY + r"\s*(?:이상|넘는)", money_text):
+        req.strict_limits = [x for x in req.strict_limits if x != "budget_min"]
+    if re.search(_AREA + r"\s*(?:이하|이내|까지|정도|쯤|내외|안팎)", text):
+        req.strict_limits = [x for x in req.strict_limits if x != "area_max"]
+    if re.search(_AREA + r"\s*(?:이상|넘는)", text):
+        req.strict_limits = [x for x in req.strict_limits if x != "area_min"]
+    for m in re.finditer(_MONEY + _UNDER, money_text):
+        v = _money(m.group(1))
+        if not v:
+            continue
+        if req.deal in {"임대", "임대만"} and not req.budget_max and req.deposit_max:  # '1억 미만 임대' = 보증금
+            req.deposit_max = min(req.deposit_max, v - 1)
+            _strict(req, "deposit_max")
+        elif not req.budget_max or req.budget_max >= v:
+            req.budget_max = v - 1
+            _strict(req, "budget_max")
+    for m in re.finditer(_MONEY + _OVER, money_text):
+        v = _money(m.group(1))
+        if v and (not req.budget_min or req.budget_min <= v):
+            req.budget_min = v + 1
+            _strict(req, "budget_min")
+    for m in re.finditer(_AREA + r"\s*(미만|초과)", text):
+        v = _pyeong_or_m2(float(m.group(1).replace(",", "")), m.group(2))
+        if m.group(3) == "미만" and (not req.area_max_m2 or req.area_max_m2 >= v):
+            req.area_max_m2 = v - _EPS_M2
+            _strict(req, "area_max")
+            if req.area_min_m2 and req.area_min_m2 >= req.area_max_m2:
+                req.area_min_m2 = None
+        elif m.group(3) == "초과" and (not req.area_min_m2 or req.area_min_m2 <= v):
+            req.area_min_m2 = v + _EPS_M2
+            _strict(req, "area_min")
+            if req.area_max_m2 and req.area_max_m2 <= req.area_min_m2:
+                req.area_max_m2 = None
+    if req.budget_min and req.budget_max and req.budget_min > req.budget_max:
+        req.budget_min = None  # '1억 미만' 인데 AI 가 하한을 1억으로 넣은 경우 등
+    return req
+
+
 def parse_rule_based(text: str, known_regions: Iterable[str] = ()) -> CustomerRequirement:
     t = text
     req = CustomerRequirement()
@@ -432,12 +510,12 @@ def parse_rule_based(text: str, known_regions: Iterable[str] = ()) -> CustomerRe
         req.area_min_m2 = _pyeong_or_m2(float(m.group(1).replace(",", "")), m.group(2) or unit)
         req.area_max_m2 = _pyeong_or_m2(float(m.group(3).replace(",", "")), unit)
     else:
-        for m in re.finditer(_AREA + r"\s*(이상|넘는|이하|이내|까지|정도|쯤|내외|안팎)?", t):
+        for m in re.finditer(_AREA + r"\s*(이상|넘는|초과|이하|이내|까지|미만|정도|쯤|내외|안팎)?", t):
             v = _pyeong_or_m2(float(m.group(1).replace(",", "")), m.group(2))
             q = m.group(3) or "정도"
-            if q in {"이상", "넘는"}:
+            if q in {"이상", "넘는", "초과"}:
                 req.area_min_m2 = v
-            elif q in {"이하", "이내", "까지"}:
+            elif q in {"이하", "이내", "까지", "미만"}:
                 req.area_max_m2 = v
             else:
                 req.area_min_m2, req.area_max_m2 = v * 0.8, v * 1.2

@@ -175,7 +175,10 @@ class CustomerRequirement:
     jimok: list[str] = field(default_factory=list)  # 원하는 지목
     zoning: list[str] = field(default_factory=list)  # 원하는 용도지역
     budget_min: Optional[int] = None  # 만원
-    budget_max: Optional[int] = None  # 만원
+    budget_max: Optional[int] = None  # 만원 (이 값까지 포함)
+    # '1억 미만'·'300평 초과' 처럼 경계를 빼라고 한 항목 (budget_max, budget_min, deposit_max, rent_max, area_max, area_min)
+    # -> 그 항목은 허용 폭(예산 10% 등) 없이 딱 맞춰 거름. budget_max 는 9999 로 저장, 화면에는 '1억원 미만'
+    strict_limits: list[str] = field(default_factory=list)
     area_min_m2: Optional[float] = None
     area_max_m2: Optional[float] = None
     purpose: str = ""  # 전원주택 / 창고 / 농사 / 투자 / 공장 / 주말농장 ...
@@ -214,6 +217,8 @@ class CustomerRequirement:
         if self.budget_min or self.budget_max:
             lo = format_price(self.budget_min) if self.budget_min else ""
             hi = format_price(self.budget_max) if self.budget_max else ""
+            if self.budget_max and "budget_max" in self.strict_limits:
+                hi = format_price(self.budget_max + 1) + " 미만"
             parts.append(f"예산={lo}~{hi}")  # '~3억원'(이하) / '1억원~'(이상)
         if self.area_min_m2 or self.area_max_m2:
             lo = f"{self.area_min_m2 / PYEONG_M2:,.0f}평" if self.area_min_m2 else ""
