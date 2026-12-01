@@ -158,7 +158,8 @@ SYSTEM_PROMPT = f"""당신은 한국 토지·공장 매물 중개 보조 AI 입�
 - zoning: 원하는 용도지역 목록. 다음 중에서만: {", ".join(ZONING_TYPES)}
 - budget_min, budget_max: 예산 (단위: 만원, 정수). "3억 정도"는 budget_max 를 약 15% 여유있게(34500) 잡으세요.
   "2억원대"는 2억 이상 3억 미만 (budget_min 20000, budget_max 29999), "5천만원대"는 5000~5999 입니다.
-  "1억 미만"·"1억보다 싼"은 1억을 포함하지 않으므로 budget_max 9999, "1억 초과"는 budget_min 10001 입니다 ("1억 이하"는 10000).
+  "1억 미만"·"1억이 안 되는"·"1억보다 싼"은 1억을 포함하지 않으므로 budget_max 9999,
+  "1억 초과"·"1억 넘는"·"1억보다 비싼"은 budget_min 10001 입니다 ("1억 이하"·"1억 넘지 않는"은 10000, "1억 이상"은 10000).
 - area_min_m2, area_max_m2: 면적 (㎡). 1평 = 3.305785㎡. "300평 정도"는 ±20%.
 - purpose: 다음 중 하나 또는 "": {", ".join(PURPOSE_KEYWORDS)}
 - need_road: 도로에 접한 땅이 필요하면 true (맹지 제외). 주택/창고/공장/근린생활 목적이면 기본 true.
@@ -387,8 +388,12 @@ def _money(s: str) -> Optional[int]:
     return parse_price_manwon(s.replace(" ", ""))
 
 
-_UNDER = r"\s*(?:미만|보다\s*(?:싼|싸게|저렴|적은|적게|낮은|아래|밑))"
-_OVER = r"\s*(?:초과|보다\s*(?:비싼|비싸게|많은|높은|위))"
+# 경계 값을 '빼는' 말 (1억 미만 = 9,999만원까지). '이하·이내·까지·넘지 않는' 은 경계를 포함하므로 여기 없음
+_UNDER = (r"\s*(?:이|가|은|는|에)?\s*(?:미만|안\s*되는|안\s*되게|안\s*된|못\s*미치|"
+          r"보다\s*(?:더\s*)?(?:싼|싸게|저렴|적은|적게|낮은|작은|좁은|아래|밑))")
+_OVER = (r"\s*(?:이|가|을|를|은|는)?\s*(?:초과|넘는|넘어가는|넘어서는|넘게|넘은|"
+         r"보다\s*(?:더\s*)?(?:비싼|비싸게|많은|높은|큰|넓은|위))")
+_INCL_MAX = r"\s*(?:이|가|을|를)?\s*(?:이하|이내|까지|안쪽|넘지\s*않|안\s*넘|밑|아래)"
 _DEPOSIT_UNDER = re.compile(r"보증금\s*(?:은|는|이|가|:)?\s*" + _MONEY + _UNDER)
 _RENT_UNDER = re.compile(r"(?:월세|월\s*임대료|임대료)\s*(?:은|는|이|가|:)?\s*(\d[\d,.]*\s*(?:억|천\s*만?|만)?)\s*원?" + _UNDER)
 _EPS_M2 = 0.01
@@ -418,16 +423,16 @@ def apply_strict_limits(req: CustomerRequirement, text: str) -> CustomerRequirem
         if v:
             req.rent_max = min(req.rent_max or v, v - 1)
             _strict(req, "rent_max")
-    money_text = text
+    money_text = property_terms(text)[4]  # 보증금·월세 금액은 매매가 조건이 아님
     for m in (deposit_m, rent_m):
         if m:
             money_text = money_text.replace(m.group(0), " ")
     # 이어서 '2억 이하로' 처럼 경계를 포함해 다시 말하면 예전 '미만' 표시는 지움
-    if re.search(_MONEY + r"\s*(?:이하|이내|까지|안쪽|정도|쯤|내외|선)", money_text):
+    if re.search(_MONEY + r"(?:" + _INCL_MAX + r"|\s*(?:정도|쯤|내외|선))", money_text):
         req.strict_limits = [x for x in req.strict_limits if x != "budget_max"]
     if re.search(_MONEY + r"\s*(?:이상|넘는)", money_text):
         req.strict_limits = [x for x in req.strict_limits if x != "budget_min"]
-    if re.search(_AREA + r"\s*(?:이하|이내|까지|정도|쯤|내외|안팎)", text):
+    if re.search(_AREA + r"(?:" + _INCL_MAX + r"|\s*(?:정도|쯤|내외|안팎))", text):
         req.strict_limits = [x for x in req.strict_limits if x != "area_max"]
     if re.search(_AREA + r"\s*(?:이상|넘는)", text):
         req.strict_limits = [x for x in req.strict_limits if x != "area_min"]
@@ -446,14 +451,15 @@ def apply_strict_limits(req: CustomerRequirement, text: str) -> CustomerRequirem
         if v and (not req.budget_min or req.budget_min <= v):
             req.budget_min = v + 1
             _strict(req, "budget_min")
-    for m in re.finditer(_AREA + r"\s*(미만|초과)", text):
+    for m in re.finditer(_AREA + r"(" + _UNDER + r"|" + _OVER + r")", text):
         v = _pyeong_or_m2(float(m.group(1).replace(",", "")), m.group(2))
-        if m.group(3) == "미만" and (not req.area_max_m2 or req.area_max_m2 >= v):
+        under = re.fullmatch(_UNDER, m.group(3)) is not None
+        if under and (not req.area_max_m2 or req.area_max_m2 >= v):
             req.area_max_m2 = v - _EPS_M2
             _strict(req, "area_max")
             if req.area_min_m2 and req.area_min_m2 >= req.area_max_m2:
                 req.area_min_m2 = None
-        elif m.group(3) == "초과" and (not req.area_min_m2 or req.area_min_m2 <= v):
+        elif not under and (not req.area_min_m2 or req.area_min_m2 <= v):
             req.area_min_m2 = v + _EPS_M2
             _strict(req, "area_min")
             if req.area_max_m2 and req.area_max_m2 <= req.area_min_m2:
@@ -481,10 +487,10 @@ def parse_rule_based(text: str, known_regions: Iterable[str] = ()) -> CustomerRe
     elif m:
         req.budget_min, req.budget_max = _money(m.group(1)), _money(m.group(2))
     else:
-        m = re.search(_MONEY + r"\s*(이하|이내|까지|안쪽|미만|밑|아래)", t)
+        m = re.search(_MONEY + r"(" + _INCL_MAX + r"|" + _UNDER + r")", t)
         if m:
             req.budget_max = _money(m.group(1))
-        m2 = re.search(_MONEY + r"\s*(이상|넘는|초과)", t)
+        m2 = re.search(_MONEY + r"(\s*(?:이|가|을|를)?\s*이상|" + _OVER + r")", t)
         if m2:
             req.budget_min = _money(m2.group(1))
         if not m and not m2:
@@ -510,12 +516,13 @@ def parse_rule_based(text: str, known_regions: Iterable[str] = ()) -> CustomerRe
         req.area_min_m2 = _pyeong_or_m2(float(m.group(1).replace(",", "")), m.group(2) or unit)
         req.area_max_m2 = _pyeong_or_m2(float(m.group(3).replace(",", "")), unit)
     else:
-        for m in re.finditer(_AREA + r"\s*(이상|넘는|초과|이하|이내|까지|미만|정도|쯤|내외|안팎)?", t):
+        for m in re.finditer(_AREA + r"(\s*(?:이|가|을|를)?\s*이상|" + _OVER + r"|" + _INCL_MAX + r"|" + _UNDER
+                             + r"|\s*(?:정도|쯤|내외|안팎))?", t):
             v = _pyeong_or_m2(float(m.group(1).replace(",", "")), m.group(2))
             q = m.group(3) or "정도"
-            if q in {"이상", "넘는", "초과"}:
+            if re.search(r"이상", q) or re.fullmatch(_OVER, q):
                 req.area_min_m2 = v
-            elif q in {"이하", "이내", "까지", "미만"}:
+            elif re.fullmatch(_INCL_MAX, q) or re.fullmatch(_UNDER, q):
                 req.area_max_m2 = v
             else:
                 req.area_min_m2, req.area_max_m2 = v * 0.8, v * 1.2

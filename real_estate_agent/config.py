@@ -90,8 +90,8 @@ class Settings:
     # LLM: 앞에서부터 순서대로 시도하고, 모두 실패하면 규칙 기반(rule)으로 동작합니다.
     llm_providers: list[str] = field(default_factory=lambda: _env_list("LLM_PROVIDERS", "openai,anthropic,rule"))
     anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5"))
-    # OpenAI 모델 ID는 계정에서 실제 사용 가능한 이름으로 바꿔주세요 (예: GPT-5.6 Luna).
-    openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-5.6-luna"))
+    # OpenAI 모델 ID는 계정에서 실제 사용 가능한 이름으로 바꿔주세요 (기본: gpt-6-luna-20260922).
+    openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-6-luna-20260922"))
 
     # 공공데이터 / GIS (선택)
     data_go_kr_key: str = field(default_factory=lambda: os.getenv("DATA_GO_KR_SERVICE_KEY", ""))

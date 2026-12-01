@@ -42,6 +42,14 @@ def test_pick_model():
     assert pick_model(models, "gpt-5.6-luna") == "gpt-5.1"  # 없으면 최신 기본 모델
     assert pick_model(models + ["gpt-5.6-luna-2026-09-01"], "gpt-5.6-luna") == "gpt-5.6-luna-2026-09-01"
     assert pick_model(["o3", "dall-e-3"], "gpt-5") is None
+    assert pick_model(models + ["gpt-6-luna-20260922"], "gpt-6-luna-20260922") == "gpt-6-luna-20260922"
+
+
+def test_default_model_is_gpt6_luna(monkeypatch):
+    from real_estate_agent.config import Settings
+
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    assert Settings().openai_model == "gpt-6-luna-20260922"
 
 
 def test_json_request_and_parameters():

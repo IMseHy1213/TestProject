@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 class LLMRouter:
     def __init__(self, providers: list[str], anthropic_model: str = "claude-sonnet-5",
-                 openai_model: str = "gpt-5.6-luna"):
+                 openai_model: str = "gpt-6-luna-20260922"):
         self.clients: list[LLMClient] = []
         self.unavailable: dict[str, str] = {}
         factories: dict[str, Callable[[], LLMClient]] = {

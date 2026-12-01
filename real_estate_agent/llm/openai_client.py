@@ -1,7 +1,7 @@
 """OpenAI (GPT) 클라이언트.
 
 API 키: 환경변수 OPENAI_API_KEY  (.env 파일에 넣으세요. 코드나 GitHub 에는 절대 넣지 마세요)
-모델  : 환경변수 OPENAI_MODEL (기본 gpt-5.6-luna)
+모델  : 환경변수 OPENAI_MODEL (기본 gpt-6-luna-20260922)
 
 - 지정한 모델 이름이 계정에 없으면, 계정에서 쓸 수 있는 GPT 모델 목록을 조회해 가장 알맞은 것을
   자동으로 고르고 화면/로그에 알려줍니다. (`python main.py llm-check` 로 미리 확인 가능)

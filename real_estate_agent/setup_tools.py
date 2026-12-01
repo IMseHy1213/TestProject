@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import getpass
 import os
+import re
 from pathlib import Path
 
 from .config import PROJECT_ROOT
@@ -45,13 +46,13 @@ def setup_key() -> int:
     key = getpass.getpass("  OpenAI(GPT) API 키 붙여넣기 후 Enter: ").strip()
     model = ""
     if key:
-        model = input("  사용할 GPT 모델 이름 (그냥 Enter = gpt-5.6-luna): ").strip()
+        model = input("  사용할 GPT 모델 이름 (그냥 Enter = gpt-6-luna-20260922): ").strip()
     anthropic_key = getpass.getpass("  Anthropic(Claude) API 키 붙여넣기 후 Enter: ").strip()
     if not key and not anthropic_key:
         print("입력이 없어 취소했습니다.")
         return 1
     try:
-        save_key_to_code_file(key, model if model != "gpt-5.6-luna" else "", anthropic_key)
+        save_key_to_code_file(key, model if model != "gpt-6-luna-20260922" else "", anthropic_key)
     except ValueError as e:
         print(f"저장하지 못했습니다: {e}")
         return 1
@@ -76,8 +77,8 @@ def llm_check(agent) -> int:
         if isinstance(client, OpenAILLM):
             try:
                 models = client.available_models()
-                gpts = [m for m in models if m.startswith("gpt-5")]
-                print(f"  계정에서 쓸 수 있는 모델 {len(models)}개 (GPT-5 계열: {', '.join(gpts[:12]) or '없음'})")
+                gpts = [m for m in models if re.match(r"gpt-[5-9]", m)]
+                print(f"  계정에서 쓸 수 있는 모델 {len(models)}개 (GPT-5 이후: {', '.join(gpts[:12]) or '없음'})")
                 if client.model not in models:
                     print(f"  ⚠ '{client.model}' 은 목록에 없습니다. 첫 요청 때 비슷한 모델로 자동 교체됩니다.")
             except Exception as e:

@@ -104,3 +104,42 @@ def test_exact_user_question_never_shows_1eok(tmp_path):
             r, h = t.run(q, h)
             assert {a.find_listing(i).office_no for i in r.listing_ids} == {"Y-3"}, runner.__name__
             assert "1억원 미만" in r.answer
+
+
+@pytest.mark.parametrize("q, lo, hi", [
+    # 경계를 뺌 (미만·초과 계열)
+    ("1억원미만 땅", None, 9999), ("1억이 안 되는 땅", None, 9999), ("1억 안되는 땅", None, 9999),
+    ("1억에 못 미치는 땅", None, 9999), ("1억보다 저렴한 땅", None, 9999), ("1억보다 더 싼 땅", None, 9999),
+    ("1억 초과 땅", 10001, None), ("1억 넘는 땅", 10001, None), ("1억이 넘어가는 땅", 10001, None),
+    ("1억보다 비싼 땅", 10001, None), ("5천만원 넘게 2억 미만", 5001, 19999),
+    # 경계를 포함 (이하·이상 계열)
+    ("1억 이하 땅", None, 10000), ("1억 이내 땅", None, 10000), ("1억까지 땅", None, 10000),
+    ("1억 넘지 않는 땅", None, 10000), ("1억 안 넘는 땅", None, 10000), ("1억 이상 땅", 10000, None),
+])
+def test_price_words(q, lo, hi):
+    r = parse(q)
+    assert (r.budget_min, r.budget_max) == (lo, hi), q
+
+
+@pytest.mark.parametrize("q, lo, hi", [
+    ("300평 미만 땅", None, 300), ("300평이 안 되는 땅", None, 300), ("300평보다 좁은 땅", None, 300),
+    ("300평 초과 땅", 300, None), ("300평 넘는 땅", 300, None), ("300평보다 넓은 땅", 300, None),
+    ("300평 이하 땅", None, 300), ("300평 이상 땅", 300, None), ("300평 넘지 않는 땅", None, 300),
+])
+def test_area_words(q, lo, hi):
+    r = parse(q)
+    pyeong = lambda v: None if v is None else v / 3.305785
+    got_lo, got_hi = pyeong(r.area_min_m2), pyeong(r.area_max_m2)
+    assert (got_lo is None) == (lo is None) and (got_hi is None) == (hi is None), q
+    strict = "미만" in q or "초과" in q or "안 되는" in q or "보다" in q or "넘는" in q
+    if hi is not None:
+        assert (got_hi < hi) if strict else got_hi == pytest.approx(hi), q
+    if lo is not None:
+        assert (got_lo > lo) if strict else got_lo == pytest.approx(lo), q
+
+
+def test_lease_words():
+    r = parse("보증금 5천 미만에 월세 300 안 되는 공장 임대")
+    assert (r.deposit_max, r.rent_max, r.budget_max, r.budget_min) == (4999, 299, None, None)
+    r = parse("보증금 1억 넘는 공장 임대")
+    assert r.budget_min is None  # 보증금 이야기를 매매가 하한으로 읽지 않음
