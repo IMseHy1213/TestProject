@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from collections import deque
 from typing import Any, Callable
@@ -56,6 +57,8 @@ class LLMRouter:
         self.strategy = os.getenv("LLM_STRATEGY", "balance").strip().lower() or "balance"
         self._turn = 0  # 사용량이 같을 때 번갈아 고르기 위한 순번
         self.usage: dict[str, int] = {}  # 이번 실행에서 LLM 별로 성공한 횟수 (관리자 화면 표시)
+        self.last_ok: dict[str, tuple[float, float]] = {}  # LLM 이름 -> (마지막 성공 시각, 걸린 ms) - 연결 상태 칸
+        self.last_fail_at: dict[str, float] = {}
 
     def warm_up_background(self) -> None:
         """AI 패키지(openai·anthropic)를 뒤에서 미리 불러 둠 - 프로그램은 바로 뜨고, 첫 질문도 느리지 않게."""
@@ -134,6 +137,34 @@ class LLMRouter:
         label = {"openai": "GPT", "anthropic": "Claude"}
         return " + ".join(label.get(c.name, c.name) for c in self.clients) or "없음"
 
+    def health(self) -> list[dict[str, Any]]:
+        """관리자 '연결 상태' 칸: GPT·Claude 마다 상태(ok/ready/cooling/off) · 연결 방식 · 최근 성공/오류."""
+        label = {"openai": "GPT", "anthropic": "Claude"}
+        rows: list[dict[str, Any]] = []
+        for c in self.clients:
+            wait = self._cooling(c)
+            ok = self.last_ok.get(c.name)
+            via = {"openrouter": "OpenRouter", "compatible": "호환 서버"}.get(getattr(c, "via", ""), "")
+            row = {"name": label.get(c.name, c.name), "model": getattr(c, "model", ""),
+                   "via": via or ("Anthropic" if c.name == "anthropic" else "OpenAI"),
+                   "uses": self.usage.get(c.name, 0),
+                   "last_ok": time.strftime("%H:%M:%S", time.localtime(ok[0])) if ok else "",
+                   "last_ms": round(ok[1]) if ok else None, "error": "", "wait": 0}
+            if wait:
+                row.update(state="cooling", wait=int(wait) + 1, error=self.last_error.get(c.name, ""))
+            elif ok and self.last_fail_at.get(c.name, 0) <= ok[0]:
+                row["state"] = "ok"
+            elif self.last_fail_at.get(c.name):
+                row.update(state="ready", error="최근 오류: " + self.last_error.get(c.name, ""))
+            else:
+                row["state"] = "ready"  # 키는 있음, 아직 물어본 적 없음
+            rows.append(row)
+        for name, reason in self.unavailable.items():
+            missing = bool(re.search(r"API_KEY 가 없|키가 없|설정되지 않았", reason))  # 키를 안 넣음 (선택 사항)
+            rows.append({"name": label.get(name, name), "model": "", "via": "", "uses": 0, "last_ok": "",
+                         "last_ms": None, "wait": 0, "state": "none" if missing else "off", "error": reason})
+        return rows
+
     def seconds_until_retry(self) -> int:
         waits = [self._cooling(c) for c in self.clients]
         return int(min(waits)) + 1 if waits else 0
@@ -170,8 +201,10 @@ class LLMRouter:
             self._recent_calls.setdefault(c.name, deque()).append(time.time())
             with _llm_span(fn_name, c, optional) as obs:
                 try:
+                    started = time.time()
                     result = getattr(c, fn_name)(*args, **kwargs)
                     obs.ok()
+                    self.last_ok[c.name] = (time.time(), (time.time() - started) * 1000)
                     self.last_used = c.name
                     self.usage[c.name] = self.usage.get(c.name, 0) + 1
                     self.cooldown_until.pop(c.name, None)
@@ -183,6 +216,7 @@ class LLMRouter:
             log.warning("%s 실패: %s -> 다음 LLM 시도", c.name, e)
             last_err = e
             self.last_error[c.name] = str(e)
+            self.last_fail_at[c.name] = time.time()
             self.last_kind[c.name] = getattr(e, "kind", "")
             if e.permanent:  # 키 오류 등: 이번 실행 동안 사용 안 함
                 self.clients.remove(c)

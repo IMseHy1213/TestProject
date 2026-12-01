@@ -569,3 +569,15 @@ table.listings td:nth-child(3) { min-width: 5.5em; }
 .retry-box .row { flex-wrap: wrap; gap: 8px; }
 .not-carried { margin: 10px 0 0; }
 .turn .inquiry { margin-top: 10px; }
+
+/* 관리자 '연결 상태' 칸 */
+.conn-panel h3 { font-size: .95rem; margin: 12px 0 6px; }
+.conn-panel h3:first-of-type { margin-top: 4px; }
+.conn-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: .88rem; }
+.conn-list li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
+.conn-list .dot { flex: none; }
+.conn-list code { font-size: 12px; overflow-wrap: anywhere; }
+.conn-err { color: var(--warn-ink); overflow-wrap: anywhere; }
+.conn-result { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--brand-soft); }
+.conn-result h3 { margin-top: 0; }
+.conn-panel form { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -8,7 +8,7 @@
 <section class="admin-cols">
   {# 왼쪽부터: 1 매물 현황, 2 매물 접수 내역, 3 매물 추가·수정, 4 매물 파일·폴더 올리기, 5 관리자 비밀번호 바꾸기, 6 AI 연결 …
      PC: 두 줄기로 칸마다 내용 높이만큼만 (옆 칸이 길어도 빈 여백이 생기지 않음).
-     왼쪽 1·3·5·6(AI 연결)·7, 오른쪽 2·4·8 - 두 줄기 길이가 비슷하도록 AI 연결은 왼쪽
+     왼쪽 1·3·5·6(AI 연결)·7, 오른쪽 2·4·8·연결 상태(AI 연결 옆) - 두 줄기 길이가 비슷하도록
      휴대폰: 한 줄로 1, 2, 3 … 순서 (o1~o8) #}
   <div class="admin-col">
     <div class="panel o1">
@@ -143,6 +143,59 @@
     <div class="panel o8">
       <h2>손님 피드백 학습 현황 (사무실 전체)</h2>
       <pre class="pre">{{ data.office }}</pre>
+    </div>
+
+    {#- AI 연결 오른쪽 (휴대폰에서는 AI 연결 바로 아래): AI·네트워크·서버 연결 상태 -#}
+    <div class="panel o6 conn-panel">
+      <h2 id="conn-title">🔌 연결 상태</h2>
+      <h3>AI 연결</h3>
+      <ul class="conn-list">
+        {% for a in ai_health %}
+        <li class="conn-{{ a.state }}">
+          <span class="dot" aria-hidden="true">{{ {"ok": "🟢", "ready": "🟢", "cooling": "🟡", "off": "🔴", "none": "⚪"}[a.state] }}</span>
+          <span><strong>{{ a.name }}</strong>{% if a.model %} <code>{{ a.model }}</code>{% endif %}{% if a.via %} · {{ a.via }}{% endif %}
+            — {{ {"ok": "연결됨", "ready": "설정됨 (아직 물어본 적 없음)", "cooling": "잠시 쉬는 중 (약 " ~ a.wait ~ "초 뒤 다시 연결)",
+                  "off": "연결 안 됨", "none": "키 없음 (선택)"}[a.state] }}
+            {% if a.last_ok %}<br><small class="muted">마지막 성공 {{ a.last_ok }}{% if a.last_ms is not none %} ({{ "%.1f"|format(a.last_ms / 1000) }}초){% endif %} · 켠 뒤 손님 요청에 {{ a.uses }}회 사용</small>{% endif %}
+            {% if a.error and a.state != "none" %}<br><small class="conn-err">{{ a.error }}</small>{% endif %}</span>
+        </li>
+        {% else %}
+        <li class="conn-none"><span class="dot">⚪</span><span>설정된 AI 가 없습니다 - 규칙 기반으로 동작</span></li>
+        {% endfor %}
+      </ul>
+      <h3>네트워크·서버</h3>
+      <ul class="conn-list">
+        <li><span class="dot">🟢</span><span><strong>웹 서버</strong> — 켜짐 ({{ started_at }}부터) · 코드 {{ code_version.split(" ")[0] }}</span></li>
+        <li><span class="dot">{{ "🟢" if phone.open else "⚪" }}</span><span><strong>휴대폰 접속</strong> —
+          {% if phone.open %}같은 와이파이에서 접속 가능{% if phone.urls %} <code>{{ phone.urls[0] }}</code>{% endif %}{% else %}이 PC 에서만 (휴대폰: python main.py mobile){% endif %}</span></li>
+        {% set db = ready.checks.database %}
+        <li><span class="dot">{{ "🟢" if db.ok else "🔴" }}</span><span><strong>매물 저장소</strong> — {% if db.ok %}정상 ({{ db.ms }}ms){% else %}오류 ({{ db.error }}){% endif %}</span></li>
+        {% if ready.checks.realtime is defined %}
+        <li><span class="dot">{{ "🟢" if ready.checks.realtime.ok else "⚪" }}</span><span><strong>실시간 폴더 감시</strong> — {{ "켜짐" if ready.checks.realtime.ok else "꺼짐" }}</span></li>
+        {% endif %}
+        {% if ready.checks.capacity is defined %}{% set cap = ready.checks.capacity %}
+        <li><span class="dot">{{ "🟢" if cap.ok else "🟡" }}</span><span><strong>상담 자리</strong> — {{ cap.active }}/{{ cap.limit }} 사용 중{% if cap.waiting %} · 대기 {{ cap.waiting }}{% endif %}</span></li>
+        {% endif %}
+      </ul>
+      {% if conn_check %}
+      <div class="conn-result" role="status">
+        <h3>방금 확인한 결과 <small class="muted">{{ conn_check.at }}</small></h3>
+        <ul class="conn-list">
+          {% for n in conn_check.net %}
+          <li><span class="dot">{{ "🟢" if n.ok else "🔴" }}</span><span><strong>인터넷 → {{ n.label }}</strong> <code>{{ n.host }}</code> —
+            {% if n.ok %}연결됨 ({{ n.ms }}ms){% else %}{{ n.error }}{% endif %}</span></li>
+          {% endfor %}
+          {% for r in conn_check.ai %}
+          <li><span class="dot">{{ "🟢" if r.ok else "🔴" }}</span><span>{{ r.text }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      <form method="post" action="{{ url_for('admin_connection_check') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="btn">지금 연결 확인</button>
+        <span class="meta small-note">AI 서버까지 인터넷이 닿는지 보고, AI 에 짧게 한 번 물어봅니다 (llm-check 와 같음)</span>
+      </form>
     </div>
   </div>
 </section>

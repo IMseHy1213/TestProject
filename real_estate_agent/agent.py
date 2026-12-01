@@ -332,14 +332,18 @@ class RealEstateAgent:
         out = []
         for c in list(self.llm.clients):
             name = f"{label.get(c.name, c.name)}({getattr(c, 'model', '')})"
+            started = time.time()
             try:
                 answer = c.complete("짧게 답하는 도우미입니다.", "연결 확인입니다. '확인' 이라고만 답하세요.",
                                     max_tokens=200)
+                self.llm.last_ok[c.name] = (time.time(), (time.time() - started) * 1000)  # 연결 상태 칸에도 반영
                 out.append((True, f"{name} 연결 성공: {answer.strip()[:20]}"))
             except LLMUnavailable as e:
+                self.llm.last_error[c.name] = str(e)
+                self.llm.last_fail_at[c.name] = time.time()
                 out.append((False, f"{name} 연결 실패: {e}"))
         for name, reason in self.llm.unavailable.items():
-            if name in {"openai", "anthropic"} and "키가 없습니다" not in reason and "설정되지 않았습니다" not in reason:
+            if name in {"openai", "anthropic"} and not re.search(r"API_KEY 가 없|키가 없|설정되지 않았", reason):
                 out.append((False, f"{label.get(name, name)} 사용 안 함: {reason}"))
         return out
 

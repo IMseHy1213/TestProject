@@ -141,6 +141,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     settings = settings or get_settings()
     agent = agent or RealEstateAgent(settings)
     app = Flask(__name__)
+    app.config["STARTED_AT"] = datetime.now()  # 관리자 '연결 상태' 칸: 웹 서버가 켜진 시각
     app.config.update(
         SECRET_KEY=_secret_key(settings),
         MAX_CONTENT_LENGTH=MAX_UPLOAD_MB * 1024 * 1024,
@@ -984,7 +985,21 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                llm_wait=agent.llm.seconds_until_retry(), llm_reason=agent.llm.off_reason(),
                                llm_cool_reason=agent.llm.cooling_reason(), sync_error=state["sync_error"],
                                message=session.pop("admin_msg", ""), pw_source=auth.source,
-                               min_len=MIN_PASSWORD_LEN)
+                               min_len=MIN_PASSWORD_LEN, ai_health=agent.llm.health(),
+                               started_at=app.config["STARTED_AT"].strftime("%m-%d %H:%M"),
+                               conn_check=session.pop("conn_check", None))
+
+    @app.post("/admin/connection-check")
+    def admin_connection_check():
+        """[지금 연결 확인]: AI 서버까지 인터넷이 닿는지 + AI 에 실제로 한 번 물어봄 (llm-check 와 같음)."""
+        from ..netcheck import run_check
+
+        if not is_admin():
+            abort(403)
+        with lock:
+            agent.maybe_reconnect_llm()
+        session["conn_check"] = run_check(agent)  # AI 호출은 잠금 밖에서 (느릴 수 있음)
+        return redirect(url_for("admin") + "#conn-title")
 
     @app.post("/admin/login")
     def admin_login():
