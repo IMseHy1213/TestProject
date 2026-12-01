@@ -211,10 +211,10 @@ def test_web_resume_banner_and_forget(web):
     owner = "web:" + c.get_cookie("rea_vid").value
     svc.store.save(cid, owner, [{"role": "user", "content": "양평 땅"}], AgentContext(), [], "interrupted", "양평 땅")
     html = c.get("/agent").get_data(as_text=True)
-    assert "중간에 끊겼습니다" in html and "이어서 답하기" in html
+    assert "끝까지 찾지 못했습니다" in html and "다시 찾으시겠습니까?" in html  # 이유 + 다시 찾기 (저장된 단계부터)
     c.post("/agent/resume", data={"csrf": token(c)})
     html = c.get("/agent").get_data(as_text=True)
-    assert "중간에 끊겼습니다" not in html and html.count('<article class="turn"') == 1
+    assert "끝까지 찾지 못했습니다" not in html and html.count('<article class="turn"') == 1
     c.post("/agent/forget", data={"csrf": token(c)})
     html = c.get("/agent").get_data(as_text=True)
     assert "기억을 모두 지웠습니다" in html and '<article class="turn"' not in html
