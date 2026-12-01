@@ -57,8 +57,8 @@ def test_admin_phone_panel(client):
     app, c = client
     c.post("/admin/login", data={"password": "pw1234", "csrf": token(c, "/admin")})
     html = c.get("/admin").get_data(as_text=True)
-    assert "📱 휴대폰으로 보기" in html and "python main.py mobile" in html  # 이 PC 에서만 열려 있을 때: 방법 안내
-    app.config["BIND_HOST"], app.config["BIND_PORT"] = "0.0.0.0", 8000  # python main.py mobile 로 켰을 때
+    assert "📱 휴대폰으로 보기" in html and "--local" in html and "python main.py mobile" not in html  # --local 로 켰을 때만: 보통 켜면 동시에 된다고 안내
+    app.config["BIND_HOST"], app.config["BIND_PORT"] = "0.0.0.0", 8000  # 보통(python main.py) 켰을 때
     import real_estate_agent.mobile as mobile
 
     real = mobile.lan_addresses
@@ -82,3 +82,21 @@ def test_cli_has_mobile_command():
 
     args = build_parser().parse_args(["mobile", "--port", "8010", "--no-browser"])
     assert args.command == "mobile" and args.port == 8010 and args.no_browser
+
+
+@pytest.mark.parametrize("argv, host", [
+    ([], "0.0.0.0"),                       # python main.py (VS Code F5) -> PC + 같은 와이파이 휴대폰 동시
+    (["web"], "0.0.0.0"),
+    (["mobile"], "0.0.0.0"),
+    (["web", "--local"], "127.0.0.1"),     # 이 PC 에서만
+    (["web", "--host", "127.0.0.1"], "127.0.0.1"),
+])
+def test_default_start_serves_pc_and_phone_together(monkeypatch, tmp_path, argv, host):
+    from real_estate_agent import cli
+    from real_estate_agent import web as webpkg
+
+    seen = {}
+    monkeypatch.setattr(webpkg, "run", lambda **kw: seen.update(kw))
+    monkeypatch.setenv("REA_DB_PATH", str(tmp_path / "w.db"))
+    cli.main(argv)
+    assert seen["host"] == host

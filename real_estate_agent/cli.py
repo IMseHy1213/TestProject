@@ -697,11 +697,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("version", help="지금 폴더의 코드 버전 보기")
     ws = sub.add_parser("windows-setup", help="사무실 PC(윈도 10·11): 바탕화면 아이콘 + (선택) 켤 때 자동 실행 · 절전 끄기")
     ws.add_argument("--autostart", choices=["ask", "on", "off"], default="ask")
-    mb = sub.add_parser("mobile", help="휴대폰에서도 쓰기: 같은 와이파이에 웹 서비스를 열고 휴대폰 주소·QR 코드를 보여줌")
+    mb = sub.add_parser("mobile", help="(web 과 같음) 같은 와이파이에 웹 서비스를 열고 휴대폰 주소·QR 코드를 보여줌")
     mb.add_argument("--port", type=int, default=8000)
     mb.add_argument("--no-browser", action="store_true", help="PC 브라우저를 열지 않음")
-    wb = sub.add_parser("web", help="웹 서비스 실행 (브라우저로 사용, 기본 명령)")
-    wb.add_argument("--host", default="127.0.0.1", help="0.0.0.0 이면 같은 와이파이의 다른 기기에서도 접속")
+    wb = sub.add_parser("web", help="웹 서비스 실행 (기본 명령): 이 PC 와 같은 와이파이의 휴대폰에서 동시에 사용")
+    wb.add_argument("--host", default="0.0.0.0",
+                    help="기본 0.0.0.0 = 이 PC 와 같은 와이파이의 휴대폰에서 동시에 접속. 127.0.0.1 = 이 PC 에서만")
+    wb.add_argument("--local", action="store_true", help="이 PC 에서만 열기 (휴대폰 접속 막기)")
     wb.add_argument("--port", type=int, default=8000)
     wb.add_argument("--no-browser", action="store_true", help="브라우저 자동 열기 끄기")
 
@@ -816,7 +818,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if cmd == "web":
         from .web import run
 
-        started = run(host=getattr(args, "host", "127.0.0.1"), port=getattr(args, "port", 8000),
+        host = "127.0.0.1" if getattr(args, "local", False) else getattr(args, "host", "0.0.0.0")  # 기본: PC + 휴대폰 동시
+        started = run(host=host, port=getattr(args, "port", 8000),
                       open_browser=not getattr(args, "no_browser", False), settings=settings)
         return 3 if started is False else 0
     agent = RealEstateAgent(settings)

@@ -90,9 +90,8 @@
       {% elif phone.open %}
         <p class="notice warn">이 PC 의 와이파이 주소를 찾지 못했습니다. 와이파이에 연결되어 있는지 확인하세요.</p>
       {% else %}
-        <p class="meta">지금은 이 PC 에서만 열립니다. 휴대폰에서도 쓰려면 프로그램을 끄고 VS Code 터미널에서
-          <code>python main.py mobile</code> 로 실행하세요 (또는 실행 목록의 '📱 휴대폰에서도 쓰기').
-          그러면 여기에 휴대폰용 QR 코드가 나옵니다.</p>
+        <p class="meta">지금은 <strong>이 PC 에서만</strong> 열리도록 켜져 있습니다 (<code>--local</code> 또는 <code>--host 127.0.0.1</code> 로 실행).
+          보통처럼 <code>python main.py</code> (또는 바탕화면 '매물 추천 켜기') 로 켜면 PC 와 휴대폰에서 동시에 쓸 수 있고, 여기에 QR 코드가 나옵니다.</p>
       {% endif %}
     </div>
   </div>
@@ -167,7 +166,7 @@
       <ul class="conn-list">
         <li><span class="dot">🟢</span><span><strong>웹 서버</strong> — 켜짐 ({{ started_at }}부터) · 코드 {{ code_version.split(" ")[0] }}</span></li>
         <li><span class="dot">{{ "🟢" if phone.open else "⚪" }}</span><span><strong>휴대폰 접속</strong> —
-          {% if phone.open %}같은 와이파이에서 접속 가능{% if phone.urls %} <code>{{ phone.urls[0] }}</code>{% endif %}{% else %}이 PC 에서만 (휴대폰: python main.py mobile){% endif %}</span></li>
+          {% if phone.open %}같은 와이파이에서 접속 가능{% if phone.urls %} <code>{{ phone.urls[0] }}</code>{% endif %}{% else %}이 PC 에서만 (--local 로 켬){% endif %}</span></li>
         {% set db = ready.checks.database %}
         <li><span class="dot">{{ "🟢" if db.ok else "🔴" }}</span><span><strong>매물 저장소</strong> — {% if db.ok %}정상 ({{ db.ms }}ms){% else %}오류 ({{ db.error }}){% endif %}</span></li>
         {% if ready.checks.realtime is defined %}

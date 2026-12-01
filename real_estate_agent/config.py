@@ -34,6 +34,11 @@ def load_keys() -> list[str]:
             found.append(".env")
     except ImportError:  # pragma: no cover
         pass
+    moved = rescue_example_keys()  # 실수로 example 파일(GitHub 에 올라감)에 넣은 키는 my_api_key.py 로 옮기고 비움
+    if moved:
+        print(f"⚠ my_api_key.example.py 에 적혀 있던 {', '.join(moved)} 를 my_api_key.py 로 옮기고, "
+              "example 파일의 값은 비웠습니다.\n   (example 파일은 GitHub 에 올라가는 견본이라 키를 두면 유출됩니다. "
+              "키는 my_api_key.py 나 관리자 화면에만 넣으세요)")
     if not KEY_FILE.exists() and KEY_FILE_EXAMPLE.exists():
         try:  # 처음 실행이면 키를 붙여넣을 빈 파일을 만들어 둠
             KEY_FILE.write_text(KEY_FILE_EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
@@ -46,6 +51,58 @@ def load_keys() -> list[str]:
     if values.get("OPENAI_API_KEY"):
         found.append("my_api_key.py")
     return found
+
+
+def _key_line(name: str):
+    import re
+
+    return re.compile(rf'^(\s*{name}\s*=\s*)(["\'])([^"\']*)(["\'])', re.M)
+
+
+def rescue_example_keys() -> list[str]:
+    """my_api_key.example.py 에 값이 적혀 있으면 -> my_api_key.py 의 빈 칸에 옮기고 example 의 값은 "" 로.
+
+    example 파일은 git 이 관리하는 견본(GitHub 에 올라감)이라 키를 두면 커밋 한 번에 유출됨.
+    my_api_key.py 에 이미 값이 있으면 그 값을 그대로 둠 (example 의 값으로 덮어쓰지 않음). 키 값은 화면에 찍지 않음.
+    반환: 옮긴(또는 지운) 항목 이름.
+    """
+    try:
+        example = KEY_FILE_EXAMPLE.read_text(encoding="utf-8-sig")
+    except OSError:
+        return []
+    found = {}
+    for name in KEY_NAMES:
+        m = _key_line(name).search(example)
+        if m and m.group(3).strip():
+            found[name] = m.group(3).strip()
+    if not found:
+        return []
+    try:
+        target = KEY_FILE.read_text(encoding="utf-8-sig") if KEY_FILE.exists() else _key_line("X").sub("", example)
+    except OSError:
+        return []
+    if not KEY_FILE.exists():  # 빈 견본에서 시작
+        target = example
+        for name in KEY_NAMES:
+            target = _key_line(name).sub(lambda m: f"{m.group(1)}\"\"", target)
+    for name, value in found.items():
+        pat = _key_line(name)
+        m = pat.search(target)
+        if m and m.group(3).strip():
+            continue  # my_api_key.py 쪽 값이 우선
+        line = f'{name} = "{value}"'
+        target = pat.sub(lambda _m: line, target, count=1) if m else target.rstrip("\n") + "\n" + line + "\n"
+    cleaned = example
+    for name, value in found.items():
+        cleaned = _key_line(name).sub(lambda m: f"{m.group(1)}\"\"", cleaned)
+        if name != "OPENAI_MODEL" and len(value) >= 8:
+            cleaned = cleaned.replace(value, "")  # 설명 줄 등 다른 곳에 붙여넣은 키도 지움
+    try:
+        KEY_FILE.write_text(target, encoding="utf-8")
+        KEY_FILE_EXAMPLE.write_text(cleaned, encoding="utf-8")
+    except OSError:
+        return []
+    return list(found)
 
 
 def read_key_file() -> dict[str, str]:
