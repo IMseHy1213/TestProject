@@ -2,6 +2,7 @@
           <div class="mini-head">
             {% if not hide_rank %}<span class="mini-rank">{{ rank_no or loop.index }}</span>{% endif %}
             <span class="mini-no">{% if c.office_no %}매물번호 <strong>{{ c.office_no }}</strong>{% else %}매물번호 미등록{% endif %}</span>
+            {% if c.best %}<span class="badge best">⭐ {{ "AI 추천" if reasons_by == "ai" else "추천" }}</span>{% endif %}
             {% for b in c.badges %}<span class="badge{% if '어려움' in b or b == '제외' %} warn{% endif %}">{{ b }}</span>{% endfor %}
           </div>
           <p class="mini-addr">{% if c.kind %}<span class="tag kind">{{ c.kind }}</span> {% endif %}{{ c.address }}{% if c.use_tag %} <span class="tag use">{{ c.use_tag }}</span>{% endif %}</p>
@@ -15,3 +16,4 @@
           {% if c.features %}
           <ul class="mini-feat">{% for f in c.features %}<li>{{ f }}</li>{% endfor %}</ul>
           {% endif %}
+          {% if c.reason %}<p class="mini-reason"><span aria-hidden="true">💬</span> {{ c.reason }}</p>{% endif %}

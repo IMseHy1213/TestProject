@@ -675,6 +675,8 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                      for i in t.get("listing_ids", [])) if c]
                 for c in cards:
                     c["state"] = "reject" if c["id"] in rejected else ("like" if c["id"] in liked else "")
+                    c["reason"] = (t.get("reasons") or {}).get(c["id"], "")  # 💬 추천 이유 (AI 또는 규칙)
+                    c["best"] = bool(t.get("best")) and t.get("best") == c["id"]  # ⭐ AI 추천
                 out.append({**t, "cards": cards})
         return out
 

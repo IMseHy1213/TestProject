@@ -67,12 +67,15 @@
     <p class="bubble q">{{ t.question }}</p>
     <div class="bubble a">
       <p class="answer">{{ t.answer }}</p>
+      {% for c in t.cards if c.best and t.best_reason %}
+      <p class="best-line">⭐ <strong>{{ "AI 추천" if t.reasons_by == "ai" else "추천" }} · 매물번호 {{ c.office_no or c.public_no }}</strong> — {{ t.best_reason }}</p>
+      {% endfor %}
       {% if t.stale %}<p class="meta small-note">이 답변의 일부 매물은 지금 매물 목록에 없어 가렸습니다.</p>{% endif %}
       {% if t.cards %}
       <ol class="mini-cards">
         {% for c in t.cards %}
         <li class="mini">
-          {% set rank_no = loop.index %}{% include "_listing_card_body.html" %}
+          {% set rank_no = loop.index %}{% set reasons_by = t.reasons_by %}{% include "_listing_card_body.html" %}
           {% if is_admin %}<p class="mini-admin">연락처 {{ c.contact or "-" }} · <a href="{{ url_for('admin_listing_edit', id=c.id) }}">수정</a></p>{% endif %}
           <div class="mini-actions">
             {% if c.state == "like" %}<span class="badge">♡ 관심 매물</span>

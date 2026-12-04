@@ -332,6 +332,16 @@ class AgentService:
                 "mode": mode, "variant": variant, "trace_id": getattr(result, "trace_id", ""),
                 "span_id": getattr(result, "span_id", ""),
                 "at": datetime.now().isoformat(timespec="seconds")}
+        if result.listing_ids and not getattr(result, "missing_kinds", None):  # 매물 카드마다 추천 이유 + ⭐ AI 추천
+            from .explain import reasons_for_turn
+
+            try:
+                why = reasons_for_turn(self.agent, result.question, result.listing_ids, conv.get("ctx"))
+            except Exception as e:  # noqa: BLE001 - 이유를 못 붙여도 답은 그대로 저장
+                log.info("추천 이유 생성 실패: %s", e)
+                why = None
+            if why:
+                turn.update(reasons=why["reasons"], best=why["best"], best_reason=why["best_reason"], reasons_by=why["by"])
         kinds = list(getattr(result, "missing_kinds", []) or [])
         if not kinds and not result.listing_ids:  # 원격(A2A) 상담 결과 등: 질문 문장으로 한 번 더 확인
             from ..requirement_parser import not_carried_kinds
