@@ -53,7 +53,7 @@ MAX_SESSIONS = 500
 # 사무실 안내 (모든 화면 아래쪽). 바뀌면 여기만 고치면 됩니다.
 OFFICE_INFO = {
     "name": "승산공인중개사무소",  # 화면 맨 위 제목 · 브라우저 탭 · 홈 화면 아이콘 이름 (사장님 지시 없이 바꾸지 않음)
-    "address": "충청북도 음성군 대소읍 오태로 137번길 13",
+    "address": "충북 음성군 대소읍 오태로 137번길 13 102호",
     "phone": "043-877-5242",
     "hours": [("월~토", "10:00 ~ 21:00"), ("일요일", "10:00 ~ 18:00")],
 }
@@ -271,7 +271,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             abort(403)
         try:
             save_profile(settings.db_path, request.form.get("ceo", ""), request.form.get("reg_no", ""),
-                         request.form.get("retention_months", "12"))
+                         request.form.get("retention_months", "12"), request.form.get("biz_no", ""))
             session["admin_msg"] = "🏢 사무소 정보를 저장했습니다. 손님 화면 아래 사무소 안내에 함께 나옵니다."
         except ValueError as e:
             session["admin_msg"] = f"저장하지 못했습니다: {e}"

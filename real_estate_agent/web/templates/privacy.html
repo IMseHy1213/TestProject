@@ -30,7 +30,7 @@
   <p>내 정보를 열람·정정·삭제해 달라고 언제든 요청하실 수 있습니다: 전화 {{ office.phone }} 또는 사무소 방문.</p>
 
   <h2>7. 개인정보 보호 책임자</h2>
-  <p>{{ profile.ceo or "대표 공인중개사" }} ({{ office.name }}) · {{ office.phone }} · {{ office.address }}</p>
+  <p>대표 {{ profile.ceo }} ({{ office.name }}) · {{ office.phone }} · {{ office.address }}</p>
 
   <p class="meta small-note">이 방침은 사무소 운영에 맞게 바뀔 수 있으며, 바뀌면 이 화면에 알립니다.</p>
   <p><a class="btn" href="{{ url_for('index') }}">처음 화면으로</a></p>

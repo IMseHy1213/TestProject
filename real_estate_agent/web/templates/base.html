@@ -55,8 +55,8 @@
         <span class="office-value">{% for day, time in office.hours %}<span class="office-hours">{{ day }} {{ time }}</span>{% endfor %}</span>
       </div>
     </section>
-    <p class="office-legal">{{ office.name }}{% if office_profile.ceo %} · 대표 공인중개사 {{ office_profile.ceo }}{% endif %}{% if office_profile.reg_no %} · 중개사무소 등록번호 {{ office_profile.reg_no }}{% endif %}
-      · {{ office.address }} · {{ office.phone }} · <a href="{{ url_for('privacy') }}">개인정보 처리방침</a></p>
+    <p class="office-legal">상호 {{ office.name }} · 대표 {{ office_profile.ceo }} · 중개사무소 등록번호 {{ office_profile.reg_no }}
+      · 사업자등록번호 {{ office_profile.biz_no }}<br>{{ office.address }} · 전화 {{ office.phone }} · <a href="{{ url_for('privacy') }}">개인정보 처리방침</a></p>
     {% block after_office %}{% if show_inquiry %}{% include "_inquiry_form.html" %}{% endif %}{% endblock %}
   </footer>
   <div id="toasts" class="toasts" aria-live="polite" aria-label="실시간 알림"></div>

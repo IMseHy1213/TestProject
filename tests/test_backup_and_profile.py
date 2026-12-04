@@ -42,10 +42,11 @@ def test_backup_to_missing_usb_fails_clearly(tmp_path):
 
 def test_profile_save_validate_and_purge(tmp_path):
     db = tmp_path / "w.db"
-    assert office_profile.load(db) == {"ceo": "", "reg_no": "", "retention_months": 12}
+    assert office_profile.load(db) == {"ceo": "임미숙", "reg_no": "43770-2026-00008", "biz_no": "270-31-01882",
+                                       "retention_months": 12}  # 받은 사무소 정보가 기본값
     office_profile.save(db, "홍길동", "43770-2020-00012", "6")
     assert office_profile.load(db)["retention_months"] == 6
-    for bad in (("<script>", "1", "12"), ("홍길동", "1", "0"), ("홍길동", "1", "abc")):
+    for bad in (("<script>", "1", "12"), ("홍길동", "1", "0"), ("홍길동", "1", "abc"), ("홍길동", "1234", "12", "12-34")):
         try:
             office_profile.save(db, *bad)
             raise AssertionError(bad)
@@ -72,12 +73,15 @@ def test_footer_privacy_and_admin_box(tmp_path, monkeypatch):
     assert "AI 상담의 답변·추천 이유·'건축 가능' 표시는 참고용입니다" in home  # 3) AI 안내
     assert "접수일로부터 12개월 동안 보관한 뒤 지웁니다" in home and 'href="/privacy"' in home
     assert "연락을 위해 <strong>이름·전화번호·문의 내용</strong>을 받는 것에 동의합니다." in home  # 정한 문장 그대로
-    assert "등록번호" not in home.split('class="office-legal"')[1][:300]  # 넣기 전에는 안 보임
+    legal = home.split('class="office-legal"')[1][:500]
+    for fact in ("상호 승산공인중개사무소", "대표 임미숙", "중개사무소 등록번호 43770-2026-00008", "사업자등록번호 270-31-01882",
+                 "충북 음성군 대소읍 오태로 137번길 13 102호", "043-877-5242"):
+        assert fact in legal, fact  # 받은 사무소 정보 (관리자에서 따로 넣지 않아도)
     c.post("/admin/login", data={"password": "office-pass-1", "csrf": tok()})
     assert "🏢 사무소 정보" in c.get("/admin").get_data(as_text=True)
     c.post("/admin/office-profile", data={"ceo": "홍길동", "reg_no": "43770-2020-00012", "retention_months": "6", "csrf": tok()})
     home = c.get("/").get_data(as_text=True)
-    assert "대표 공인중개사 홍길동" in home and "중개사무소 등록번호 43770-2020-00012" in home
+    assert "대표 홍길동" in home and "중개사무소 등록번호 43770-2020-00012" in home  # 관리자에서 고치면 그 값
     assert "<title>승산공인중개사무소</title>" in home  # 사무소 이름은 그대로
     p = c.get("/privacy").get_data(as_text=True)
-    assert "접수일로부터 <strong>6개월</strong>" in p and "홍길동 (승산공인중개사무소)" in p
+    assert "접수일로부터 <strong>6개월</strong>" in p and "대표 홍길동 (승산공인중개사무소)" in p
