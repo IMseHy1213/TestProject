@@ -29,6 +29,7 @@
           <button class="link">로그아웃</button>
         </form>
       {% else %}
+        <a href="{{ url_for('browse') }}" class="nav-browse">매물 목록</a>
         {% if show_inquiry %}<a href="#inquiry" class="nav-inquiry">📝 매물 접수</a>{% endif %}
         {% if not via_internet %}<a href="{{ url_for('admin') }}" class="muted">관리자</a>{% endif %}{# 인터넷 손님에게는 관리자 링크를 보이지 않음 #}
       {% endif %}
@@ -49,6 +50,7 @@
       <div class="office-item">
         <span class="office-label">📞 문의 전화</span>
         <a class="office-value office-phone" href="tel:{{ office.phone | replace('-', '') }}">{{ office.phone }}</a>
+        <a class="office-blog" href="{{ office.blog }}" target="_blank" rel="noopener">📝 네이버 블로그 바로가기</a>
       </div>
       <div class="office-item">
         <span class="office-label">🕘 영업 시간</span>

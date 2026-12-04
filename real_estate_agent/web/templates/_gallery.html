@@ -1,0 +1,11 @@
+{#- 매물 사진: 큰 사진 1장 + 작은 사진들 (누르면 원본 크기). pics = [{big, small}] -#}
+{% if pics %}
+<div class="gallery">
+  <a class="gallery-main" href="{{ pics[0].big }}" target="_blank" rel="noopener"><img src="{{ pics[0].big }}" alt="매물 사진 1"></a>
+  {% if pics | length > 1 %}
+  <div class="gallery-thumbs">
+    {% for p in pics[1:] %}<a href="{{ p.big }}" target="_blank" rel="noopener"><img src="{{ p.small }}" alt="매물 사진 {{ loop.index + 1 }}" loading="lazy"></a>{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}

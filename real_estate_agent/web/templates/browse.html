@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}매물 목록{% endblock %}
+{% block page_class %}page-wide{% endblock %}
+{% block content %}
+{#- AI 없이 직접 찾기: 매물장처럼 종류·지역·지목·가격·면적으로 걸러 봄 -#}
+<section class="browse">
+  <div class="page-head">
+    <h1>매물 목록</h1>
+    <a class="btn" href="{{ url_for('agent_page') }}">🤖 AI 상담으로 찾기</a>
+  </div>
+  <p class="meta">AI 없이 조건을 골라 직접 찾아보세요. 매물을 누르면 사진·상세 정보를 볼 수 있습니다.</p>
+  {% set counts = counts %}{% set active = kind %}{% include "_kind_tabs.html" %}
+
+  <form method="get" action="{{ url_for('browse') }}" class="browse-filter">
+    {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+    <label>지역<select name="region"><option value="">전체</option>
+      {% for r in regions %}<option value="{{ r }}" {% if f.region == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+    <label>지목<select name="jimok"><option value="">전체</option>
+      {% for j in jimoks %}<option value="{{ j }}" {% if f.jimok == j %}selected{% endif %}>{{ j }}</option>{% endfor %}</select></label>
+    <label>가격(만원)<span class="range"><input name="pmin" inputmode="numeric" value="{{ f.pmin or '' }}" placeholder="최소"> ~
+      <input name="pmax" inputmode="numeric" value="{{ f.pmax or '' }}" placeholder="최대"></span></label>
+    <label>면적(평)<span class="range"><input name="amin" inputmode="numeric" value="{{ f.amin or '' }}" placeholder="최소"> ~
+      <input name="amax" inputmode="numeric" value="{{ f.amax or '' }}" placeholder="최대"></span></label>
+    <label>특징<input name="q" value="{{ f.q or '' }}" placeholder="예) 도로, 남향, 창고"></label>
+    <label>정렬<select name="sort">
+      {% for v, t in [("new", "최신 등록순"), ("price", "가격 낮은 순"), ("price_desc", "가격 높은 순"), ("area", "넓은 순"), ("ppp", "평당가 낮은 순")] %}
+        <option value="{{ v }}" {% if sort == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    <div class="browse-btns"><button class="btn primary">찾기</button>
+      <a class="btn" href="{{ url_for('browse', kind=kind) if kind else url_for('browse') }}">조건 지우기</a></div>
+  </form>
+  <p class="meta"><strong>{{ total }}</strong>건{% if pages > 1 %} · {{ page }}/{{ pages }} 쪽{% endif %}
+    <span class="small-note">· 가격은 매매가, 임대는 보증금 기준</span></p>
+
+  {% if rows %}
+  <ul class="browse-list">
+    {% for r in rows %}
+    <li>
+      <a class="browse-item" href="{{ url_for('phone_listing', no=r.no) }}">
+        <span class="browse-thumb">{% if r.thumb %}<img src="{{ r.thumb }}" alt="매물 {{ r.no }} 사진" loading="lazy">{% else %}<span class="no-photo" aria-hidden="true">🏞</span>{% endif %}</span>
+        <span class="browse-body">
+          <span class="browse-top"><span class="tag kind">{{ r.kind }}</span> <strong>{{ r.no }}</strong> · {{ r.address }}</span>
+          <span class="browse-price">{% for p in r.price_lines %}<span>{{ p }}</span>{% endfor %}{% if r.ppp %}<small>평당 {{ r.ppp }}만원</small>{% endif %}</span>
+          <span class="browse-facts">{{ r.pyeong }}평 · 지목 {{ r.jimok }} · {{ r.zoning }}</span>
+          {% if r.features %}<span class="browse-feat">{{ r.features | join(" · ") }}</span>{% endif %}
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if pages > 1 %}
+  <nav class="row pager" aria-label="쪽 이동">
+    {% if page > 1 %}<a class="btn" href="{{ url_for('browse', page=page - 1, **args) }}">← 이전</a>{% endif %}
+    {% if page < pages %}<a class="btn" href="{{ url_for('browse', page=page + 1, **args) }}">다음 →</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="card empty"><h2>조건에 맞는 매물이 없습니다.</h2>
+    <p>조건을 넓혀 보시거나 <a href="#inquiry">📝 매물 접수</a>로 찾으시는 매물을 남겨 주세요.</p></div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block after_office %}{% if show_inquiry %}{% include "_inquiry_pop.html" %}{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

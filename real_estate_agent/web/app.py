@@ -55,6 +55,7 @@ OFFICE_INFO = {
     "name": "승산공인중개사무소",  # 화면 맨 위 제목 · 브라우저 탭 · 홈 화면 아이콘 이름 (사장님 지시 없이 바꾸지 않음)
     "address": "충북 음성군 대소읍 오태로 137번길 13 102호",
     "phone": "043-877-5242",
+    "blog": "https://blog.naver.com/limsook520",  # 문의 전화 칸의 전화번호 아래 '네이버 블로그' 링크
     "hours": [("월~토", "10:00 ~ 21:00"), ("일요일", "10:00 ~ 18:00")],
 }
 from ..inquiries import KINDS as INQUIRY_KINDS  # noqa: E402
@@ -353,6 +354,8 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         return {
             "id": l.listing_id, "office_no": l.office_no if admin else public_office_no(l.office_no),
             "public_no": public_office_no(l.office_no),  # 휴대폰 QR 주소용 (관리자에게도 괄호 속 이름은 주소에 넣지 않음)
+            "photos": photo_urls(_photos.listing_key(l), _photos.photos(agent.storage.conn, _photos.listing_key(l))),
+            "map": map_view(l, admin),
             "address": l.address if admin else mask_address(l.address),
             "jimok": l.jimok or "미기재", "zoning": l.zoning or "미기재",
             "area_m2": f"{l.area_m2:,.0f}", "area_pyeong": f"{l.area_pyeong:,.0f}",
@@ -419,11 +422,14 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         with lock:
             l = public_map().get(no.strip()[:40])
             card = agent_card(l.listing_id, False, []) if l else None
+            pics = photo_urls(_photos.listing_key(l), _photos.photos(agent.storage.conn, _photos.listing_key(l))) if l else []
+            area_map = map_view(l) if l else None
         if card is None:
             return render_template("error.html", message="이 매물은 지금 소개하지 않는 매물입니다. 사무실로 문의해 주세요.",
                                    retry_url=url_for("index"), retry_label="다른 매물 찾기"), 404
         kind = "공장/창고" if l.property_type == "공장" else "토지"
         return render_template("listing_share.html", cards=[card], title=f"매물번호 {card['public_no']}",
+                               pics=pics, area_map=area_map, detail=l,
                                share_path=url_for("phone_listing", no=card["public_no"]),
                                inquiry_prefill={"purpose": "찾아요", "kind": kind,
                                                 "message": f"매물번호 {card['public_no']} 문의합니다."})
@@ -443,13 +449,121 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                inquiry_prefill={"purpose": "찾아요", "kind": "토지",
                                                 "message": f"매물번호 {nos} 문의합니다."})
 
+    # ------------------------------------------------------------ 매물 사진 · 지도 · AI 없이 둘러보기
+    from .. import photos as _photos
+
+    def photo_urls(key: str, files: list) -> list[dict]:
+        return [{"id": p["id"], "big": url_for("listing_photo", folder=p["folder"], file=p["file"]),
+                 "small": url_for("listing_photo", folder=p["folder"], file="t_" + p["file"])} for p in files]
+
+    def map_view(l, admin: bool = False) -> Optional[dict]:
+        """손님: 관리자가 '동네까지 지도 공개' 를 켠 매물만 (지번 없이). 관리자: 전체 주소."""
+        key = _photos.listing_key(l)
+        if admin:
+            return {"query": l.address, "label": l.address, **_photos.map_links(l.address)}
+        if not _photos.show_area(agent.storage.conn, key):
+            return None
+        area = _photos.area_address(l.address)
+        return {"query": area, "label": area, **_photos.map_links(area)} if area else None
+
+    @app.get("/photos/<folder>/<file>")
+    def listing_photo(folder: str, file: str):
+        """매물 사진 (손님은 손님 화면에 보이는 매물의 사진만)."""
+        path = _photos.photo_file(settings.db_path, folder, file)
+        if path is None:
+            abort(404)
+        if not is_admin():
+            with lock:
+                allowed = {_photos._folder(k) for k in public_map()}
+            if folder not in allowed:
+                abort(404)
+        resp = send_file(path, mimetype="image/jpeg", max_age=3600)
+        return resp
+
+    KIND_TABS = [("", "전체"), ("토지", "토지"), ("공장", "공장"), ("공장매매", "공장 매매"), ("공장임대", "공장 임대")]
+
+    def kind_counts(ls) -> dict[str, int]:
+        return {"": len(ls), "토지": sum(l.property_type == "토지" for l in ls),
+                "공장": sum(l.property_type == "공장" for l in ls),
+                "공장매매": sum(l.property_type == "공장" and l.for_sale for l in ls),
+                "공장임대": sum(l.property_type == "공장" and l.for_lease for l in ls)}
+
+    @app.get("/listings")
+    def browse():
+        """AI 없이 직접 찾기: 종류·지역·지목·가격·면적으로 걸러 목록으로 봄 (매물장처럼)."""
+        from ..agent import public_region
+
+        a = request.args
+        kind = a.get("kind", "") if a.get("kind", "") in dict(KIND_TABS) else ""
+        def num(name):
+            try:
+                v = float((a.get(name) or "").replace(",", ""))
+                return v if v > 0 else None
+            except ValueError:
+                return None
+        pmin, pmax, amin, amax = num("pmin"), num("pmax"), num("amin"), num("amax")  # 가격: 만원, 면적: 평
+        region, jimok, q = (a.get("region") or "")[:20], (a.get("jimok") or "")[:10], (a.get("q") or "").strip()[:40]
+        sort = a.get("sort", "new") if a.get("sort") in {"new", "price", "price_desc", "area", "ppp"} else "new"
+        with lock:
+            all_ls = agent.customer_listings()
+            thumbs = _photos.first_photos(agent.storage.conn)
+        counts = kind_counts(all_ls)
+        regions = sorted({public_region(l.address) for l in all_ls if public_region(l.address)})
+        jimoks = sorted({l.jimok for l in all_ls if l.jimok})
+        ls = []
+        for l in all_ls:
+            if kind == "토지" and l.property_type != "토지" or kind == "공장" and l.property_type != "공장":
+                continue
+            if kind == "공장매매" and not (l.property_type == "공장" and l.for_sale):
+                continue
+            if kind == "공장임대" and not (l.property_type == "공장" and l.for_lease):
+                continue
+            if region and public_region(l.address) != region or jimok and l.jimok != jimok:
+                continue
+            price = l.price_manwon if l.for_sale else (l.deposit_manwon or 0)
+            if pmin and price < pmin or pmax and price > pmax:
+                continue
+            if amin and l.area_pyeong < amin or amax and l.area_pyeong > amax:
+                continue
+            if q and q not in " ".join([l.features or "", l.description or "", l.jimok, l.zoning, public_office_no(l.office_no)]):
+                continue
+            ls.append(l)
+        key = {"new": lambda l: (l.registered_date.isoformat() if l.registered_date else ""),
+               "price": lambda l: l.price_manwon if l.for_sale else (l.deposit_manwon or 0),
+               "price_desc": lambda l: l.price_manwon if l.for_sale else (l.deposit_manwon or 0),
+               "area": lambda l: l.area_pyeong, "ppp": lambda l: l.price_per_pyeong or 10 ** 9}[sort]
+        ls.sort(key=key, reverse=sort in {"new", "price_desc", "area"})
+        try:
+            page = max(1, int(a.get("page", "1")))
+        except ValueError:
+            page = 1
+        per = 20
+        pages = max(1, (len(ls) + per - 1) // per)
+        page = min(page, pages)
+        rows = []
+        for l in ls[(page - 1) * per:page * per]:
+            k = _photos.listing_key(l)
+            t = thumbs.get(k)
+            rows.append({"no": public_office_no(l.office_no), "kind": l.kind_label if l.property_type != "토지" else "토지",
+                         "address": mask_address(l.address), "jimok": l.jimok or "-", "zoning": l.zoning or "-",
+                         "pyeong": f"{l.area_pyeong:,.0f}", "price_lines": l.price_lines,
+                         "ppp": f"{l.price_per_pyeong:,.0f}" if l.price_per_pyeong and l.property_type == "토지" else "",
+                         "features": [f.lstrip("● ").strip() for f in (l.features or "").split(" / ") if f.strip()][:3],
+                         "thumb": url_for("listing_photo", folder=t["folder"], file="t_" + t["file"]) if t else ""})
+        args = {k: v for k, v in a.items() if k != "page" and v}
+        return render_template("browse.html", rows=rows, total=len(ls), counts=counts, tabs=KIND_TABS, kind=kind,
+                               regions=regions, jimoks=jimoks, f=a, sort=sort, page=page, pages=pages, args=args)
+
     # ------------------------------------------------------------ 손님 화면
     @app.get("/")
     def index():
         with lock:
             agent.maybe_reconnect_llm()  # 꺼져 있으면 몇 분마다 자동으로 다시 연결 시도
             count = len(agent.customer_listings())
+        with lock:
+            tab_counts = kind_counts(agent.customer_listings())
         return render_template("index.html", examples=EXAMPLES, count=count, llm=agent.llm.last_used,
+                               tabs=KIND_TABS, tab_counts=tab_counts,
                                llm_on=agent.llm.available, llm_mode=agent.llm.mode(),
                                llm_wait=agent.llm.seconds_until_retry(), llm_reason=agent.llm.off_reason(),
                                llm_cool_reason=agent.llm.cooling_reason(),
@@ -662,6 +776,10 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     AGENT_EXAMPLES = ["음성군에 창고 지을 수 있는 땅 중 싼 거 2개 비교해줘", "양평 전원주택 부지 3억 이하 추천해줘",
                       "공장 지을 수 있는 땅 중 넓은 거 3개 보여줘", "어느 지역 매물이 제일 많아요?"]
 
+    def first_thumb(l) -> str:
+        files = _photos.photos(agent.storage.conn, _photos.listing_key(l))
+        return url_for("listing_photo", folder=files[0]["folder"], file="t_" + files[0]["file"]) if files else ""
+
     def agent_card(lid: str, admin: bool, badges: list[str]) -> Optional[dict]:
         l = agent.find_listing(lid)
         if l is None:
@@ -680,7 +798,8 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                 "building_m2": f"{l.building_area_m2:,.0f}" if l.building_area_m2 else "",
                 "jimok": l.jimok or "미기재", "zoning": l.extra.get("_지역지구") or l.zoning or "미기재",
                 "features": features[:5], "badges": badges,
-                "use_tag": l.use_tag, "contact": l.owner_contact if admin else ""}
+                "use_tag": l.use_tag, "contact": l.owner_contact if admin else "",
+                "thumb": first_thumb(l)}
 
     def render_turns(turns: list[dict], admin: bool, ctx=None) -> list[dict]:
         """(지금 매물 목록에 없는 매물번호는 '(지금 없는 매물)' 로 가려서 보여줌)"""
@@ -1259,7 +1378,14 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             source_file = Path(original.source_file).name if original and original.source_file else ""
             folder = listing_folder(settings.data_dir, original.source_file) if original else ""
             office_no = original.office_no if original else ""
-        return render_template("listing_form.html", mode=mode, v=values, listing_id=listing_id, errors=list(errors),
+            current = agent.find_listing(listing_id) if listing_id else None
+            pkey = _photos.listing_key(current) if current else ""
+            pics = photo_urls(pkey, _photos.photos(agent.storage.conn, pkey)) if pkey else []
+            area_on = _photos.show_area(agent.storage.conn, pkey) if pkey else False
+            area = _photos.area_address(current.address) if current else ""
+            full_map = _photos.map_links(current.address) if current else {}
+        return render_template("listing_form.html", pics=pics, area_on=area_on, area=area, full_map=full_map,
+                               message=session.pop("admin_msg", "") if mode == "edit" else "", mode=mode, v=values, listing_id=listing_id, errors=list(errors),
                                jimok_choices=JIMOK_TYPES, zoning_choices=ZONING_TYPES,
                                kind_choices=PROPERTY_TYPES, deal_choices=DEAL_TYPES, statuses=LISTING_STATUSES,
                                changes=changes, hidden=bool(edit.get(HIDDEN)), source_file=source_file,
@@ -1349,6 +1475,40 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         session["admin_msg"] = f"✅ 매물 {listing_id} 을(를) 수정했습니다. 손님 검색에 바로 반영됩니다." + (
             f" 참고: {', '.join(warnings)}" if warnings else "")
         return redirect(url_for("admin_listings", q=listing_id))
+
+    @app.post("/admin/listings/photos")
+    def admin_listing_photos():
+        """매물 사진 올리기 (여러 장) / 지우기 / 동네 지도 공개."""
+        if not is_admin():
+            abort(403)
+        lid = (request.form.get("id") or "").strip()[:100]
+        with lock:
+            l = agent.find_listing(lid)
+        if l is None:
+            abort(404)
+        key, op, msgs = _photos.listing_key(l), request.form.get("op", "add"), []
+        with lock:
+            if op == "delete":
+                try:
+                    _photos.delete_photo(agent.storage.conn, settings.db_path, int(request.form.get("photo", "0")))
+                    msgs.append("사진을 지웠습니다.")
+                except ValueError:
+                    pass
+            elif op == "map":
+                on = request.form.get("show_area") == "1"
+                _photos.set_show_area(agent.storage.conn, key, on)
+                msgs.append("손님 화면에 동네(읍·면·리) 지도를 보여 줍니다." if on else "손님 화면의 지도를 숨겼습니다.")
+            else:
+                ok = 0
+                for f in request.files.getlist("photos")[:_photos.MAX_PER_LISTING]:
+                    try:
+                        _photos.add_photo(agent.storage.conn, settings.db_path, key, f.read())
+                        ok += 1
+                    except ValueError as e:
+                        msgs.append(f"{f.filename}: {e}")
+                msgs.insert(0, f"📷 사진 {ok}장을 올렸습니다 (위치 정보는 지우고 저장)." if ok else "올린 사진이 없습니다.")
+        session["admin_msg"] = " ".join(msgs)
+        return redirect(url_for("admin_listing_edit", id=lid) + "#photos")
 
     @app.post("/admin/listings/state")
     def admin_listing_state():

@@ -17,6 +17,10 @@
       <button type="button" class="chip" data-fill="{{ ex }}">{{ ex }}</button>
     {% endfor %}
   </div>
+  <div class="browse-cta">
+    <p class="meta">AI 없이 직접 둘러보기</p>
+    {% set counts = tab_counts %}{% include "_kind_tabs.html" %}
+  </div>
   <div class="agent-cta">
     <p class="meta">여러 조건을 한 번에 묻거나 매물끼리 비교하고 싶을 때는</p>
     <a class="btn primary cta" href="{{ url_for('agent_page') }}">🤖 AI 상담 시작하기</a>

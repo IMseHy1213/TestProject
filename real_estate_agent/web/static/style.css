@@ -624,3 +624,52 @@ table.listings td:nth-child(3) { min-width: 5.5em; }
 .privacy h2 { font-size: 1rem; margin: 18px 0 6px; }
 .privacy p { margin: 0 0 6px; line-height: 1.6; }
 .foot .office-legal { margin: 12px auto 0; text-align: center; }  /* .foot p 의 여백보다 우선 (가운데 정렬) */
+
+/* 매물 메뉴판 · AI 없이 둘러보기 · 사진 · 지도 · 블로그 */
+.kind-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0; }
+.kind-tab { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 600; font-size: .92rem; min-height: 40px; box-sizing: border-box; }
+.kind-tab span { color: var(--muted); font-weight: 500; font-size: .82rem; }
+.kind-tab.on, .kind-tab:hover { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.kind-tab.on span, .kind-tab:hover span { color: inherit; opacity: .85; }
+.browse-cta { margin: 18px 0 6px; }
+.browse-cta .meta { margin: 0 0 2px; }
+.browse .kind-tabs { justify-content: flex-start; }
+.browse-filter { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; align-items: end;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin: 12px 0; }
+.browse-filter label { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; color: var(--muted); font-weight: 600; }
+.browse-filter .range { display: flex; align-items: center; gap: 4px; }
+.browse-filter .range input { min-width: 0; width: 100%; }
+.browse-btns { display: flex; gap: 6px; }
+.browse-list { list-style: none; padding: 0; margin: 10px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.browse-item { display: flex; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+  color: var(--ink); text-decoration: none; height: 100%; box-sizing: border-box; }
+.browse-item:hover { border-color: var(--brand); }
+.browse-thumb { flex: none; width: 108px; height: 84px; border-radius: 10px; overflow: hidden; background: var(--brand-soft);
+  display: flex; align-items: center; justify-content: center; }
+.browse-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.no-photo { font-size: 1.8rem; opacity: .6; }
+.browse-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: .88rem; }
+.browse-top { overflow-wrap: anywhere; }
+.browse-price { color: var(--accent); font-weight: 700; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+.browse-price small { color: var(--muted); font-weight: 400; }
+.browse-facts, .browse-feat { color: var(--muted); font-size: .82rem; }
+.gallery { margin: 10px 0 12px; }
+.gallery-main img { width: 100%; max-height: 420px; object-fit: cover; border-radius: 12px; display: block; }
+.gallery-thumbs { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; }
+.gallery-thumbs img { width: 88px; height: 66px; object-fit: cover; border-radius: 8px; display: block; }
+.map-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px;
+  border-radius: 12px; background: var(--brand-soft); margin: 8px 0 12px; font-size: .9rem; }
+.map-links { display: flex; gap: 6px; }
+.mini-photo { width: 100%; height: 150px; object-fit: cover; border-radius: 10px; margin: 6px 0 4px; display: block; }
+.photo-admin { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 12px; }
+.photo-admin li { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.photo-admin img { width: 130px; height: 98px; object-fit: cover; border-radius: 8px; display: block; }
+.office-blog { display: inline-block; margin-top: 6px; font-size: .9rem; font-weight: 600; color: #03c75a; text-decoration: none; }
+.office-blog:hover { text-decoration: underline; }
+.nav-browse { font-weight: 600; }
+@media (max-width: 640px) {
+  .browse-list { grid-template-columns: 1fr; }
+  .browse-thumb { width: 92px; height: 74px; }
+  .nav-browse { display: inline-flex; align-items: center; min-height: 40px; padding: 0 6px; }
+}
