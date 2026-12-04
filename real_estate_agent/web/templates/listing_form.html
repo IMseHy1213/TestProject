@@ -151,17 +151,6 @@
     <button class="btn primary">사진 올리기</button>
   </form>
 
-  <h3>🗺 지도</h3>
-  <p class="meta">관리자용 전체 주소 지도: <a href="{{ full_map.naver }}" target="_blank" rel="noopener">네이버 지도</a> ·
-    <a href="{{ full_map.kakao }}" target="_blank" rel="noopener">카카오맵</a></p>
-  <form method="post" action="{{ url_for('admin_listing_photos') }}" class="row left">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ listing_id }}">
-    <input type="hidden" name="op" value="map">
-    <label class="check"><input type="checkbox" name="show_area" value="1" {% if area_on %}checked{% endif %}>
-      손님에게 동네까지 지도로 보여 주기{% if area %}: <strong>{{ area }}</strong>{% endif %} (지번은 계속 숨김)</label>
-    <button class="btn">저장</button>
-  </form>
-  <p class="meta small-note">끄면(기본) 손님 화면은 지금처럼 시·군까지만 보이고 지도를 보여 주지 않습니다.</p>
 </section>
 
 <section class="panel">

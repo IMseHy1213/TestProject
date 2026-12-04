@@ -45,10 +45,11 @@ def act(client, act, text=""):
                        follow_redirects=True)
 
 
-def test_index_has_search_and_no_name_field(make_client):
+def test_index_menu_no_search_and_no_name_field(make_client):
     html = make_client().get("/").get_data(as_text=True)
-    assert 'name="q"' in html and "찾아보기" in html
-    assert "이름" not in html[:html.index('id="inquiry"')]  # 검색에는 손님 이름 입력 없음 (이름은 아래 '매물 접수' 폼에만)
+    assert 'name="q"' not in html and "찾아보기" not in html  # 첫 화면 검색창은 뺌 (맨 위 메뉴판 · AI 상담으로)
+    assert 'class="menu-bar"' in html and html.index('class="menu-bar"') < html.index('class="hero"')
+    assert "이름" not in html[:html.index('id="inquiry"')]  # 손님 이름 입력은 '매물 접수' 폼에만
     assert "보유 매물(토지·공장)" not in html and "AI 미연결" not in html  # 손님 첫 화면에는 매물 수·AI 상태 설명을 안 보임
     cta = html.index("여러 조건을 한 번에 묻거나 매물끼리 비교하고 싶을 때는")
     assert cta < html.index("AI 상담 시작하기")  # 안내 문장이 버튼 위

@@ -5,11 +5,10 @@
 {#- AI 없이 직접 찾기: 매물장처럼 종류·지역·지목·가격·면적으로 걸러 봄 -#}
 <section class="browse">
   <div class="page-head">
-    <h1>매물 목록</h1>
+    <h1>{{ kind or "전체" }} 매물</h1>
     <a class="btn" href="{{ url_for('agent_page') }}">🤖 AI 상담으로 찾기</a>
   </div>
   <p class="meta">AI 없이 조건을 골라 직접 찾아보세요. 매물을 누르면 사진·상세 정보를 볼 수 있습니다.</p>
-  {% set counts = counts %}{% set active = kind %}{% include "_kind_tabs.html" %}
 
   <form method="get" action="{{ url_for('browse') }}" class="browse-filter">
     {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}

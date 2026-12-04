@@ -11,8 +11,4 @@
   <a href="{{ url_for('admin_observe') }}" class="{{ 'on' if ep in ('admin_observe', 'admin_trace') }}">🔍 AI 상담 관측</a>
   <a href="{{ url_for('admin_online') }}" class="{{ 'on' if ep == 'admin_online' }}">🎯 학습·평가</a>
   <a href="{{ url_for('admin_organize_folders') }}" class="{{ 'on' if ep == 'admin_organize_folders' }}">📂 매물 폴더 정리</a>
-  <p class="admin-nav-title">손님 화면</p>
-  <a href="{{ url_for('index') }}">🏠 첫 화면</a>
-  <a href="{{ url_for('browse') }}">📋 매물 목록</a>
-  <a href="{{ url_for('agent_page') }}">🤖 AI 상담</a>
 </nav>

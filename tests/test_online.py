@@ -197,7 +197,7 @@ def test_web_rating_card_feedback_and_admin_page(web):
     c.post("/admin/login", data={"password": "office-pass-1", "csrf": _csrf(c, "/admin")})
     page = c.get("/admin/online").get_data(as_text=True)
     assert "톰슨 샘플링" in page and "너무 느려요" in page and "가장 좋을 확률" in page
-    assert "043-877-5242" in page and "학습한 피드백" in page  # 사무실 정보 footer 와 공통 모델이 섞이지 않음
+    assert "학습한 피드백" in page and "043-877-5242" not in page  # 관리자 화면은 사무소 안내(위치·전화·영업 시간)를 안 보임
 
 
 def test_api_feedback_endpoints(agent):

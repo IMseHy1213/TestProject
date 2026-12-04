@@ -30,7 +30,6 @@
     <span class="score" title="조건 일치 점수">{{ item.score }}점</span>
   </div>
   {% set pics = item.photos %}{% include "_gallery.html" %}
-  {% set area_map = item.map %}{% include "_map_box.html" %}
   {% if item.office_no %}<p class="office-no">매물번호 <strong>{{ item.office_no }}</strong></p>{% endif %}
   <h2 id="addr">{% if item.kind %}<span class="tag kind">{{ item.kind }}</span> {% endif %}{{ item.address }}{% if item.use_tag %} <span class="tag use">{{ item.use_tag }}</span>{% endif %}</h2>
   <dl class="facts">

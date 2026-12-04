@@ -658,9 +658,6 @@ table.listings td:nth-child(3) { min-width: 5.5em; }
 .gallery-main img { width: 100%; max-height: 420px; object-fit: cover; border-radius: 12px; display: block; }
 .gallery-thumbs { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; }
 .gallery-thumbs img { width: 88px; height: 66px; object-fit: cover; border-radius: 8px; display: block; }
-.map-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px;
-  border-radius: 12px; background: var(--brand-soft); margin: 8px 0 12px; font-size: .9rem; }
-.map-links { display: flex; gap: 6px; }
 .mini-photo { width: 100%; height: 150px; object-fit: cover; border-radius: 10px; margin: 6px 0 4px; display: block; }
 .photo-admin { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 12px; }
 .photo-admin li { display: flex; flex-direction: column; gap: 4px; align-items: center; }
@@ -779,3 +776,19 @@ a.dash-card:hover { border-color: var(--brand); }
   .detail-info { padding: 16px; }
   .detail-price { font-size: 1.4rem; }
 }
+
+/* 손님 화면 맨 위 매물 메뉴판 (사무소 이름 줄 바로 아래) */
+.menu-bar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.menu-bar .kind-tabs { max-width: 1200px; margin: 0 auto; padding: 8px 16px; justify-content: center; gap: 4px; }
+.menu-bar .kind-tab { border-color: transparent; background: transparent; padding: 6px 12px; min-height: 36px; font-size: .9rem; }
+.menu-bar .kind-tab:hover { background: var(--brand-soft); color: var(--ink); }
+.menu-bar .kind-tab.on { background: var(--brand); color: var(--brand-ink); }
+@media (max-width: 640px) {
+  .menu-bar .kind-tabs { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 6px 10px; }
+  .menu-bar .kind-tab { flex: none; min-height: 40px; }
+}
+.detail-react { display: flex; flex-direction: column; gap: 6px; }
+.detail-react .notice { margin: 0; }
+.detail-react .mini-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.reason-sum { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.detail-react > .badge { align-self: flex-start; }

@@ -82,29 +82,26 @@ def test_hidden_listing_photo_not_public(app):
     assert c.get(url).status_code == 200  # 관리자는 봄
 
 
-def test_area_map_only_when_enabled(app):
-    assert photos.area_address("충청북도 음성군 대소면 오류리 55") == "충청북도 음성군 대소면 오류리"
-    assert photos.area_address("충북 음성군 대소읍 오태로 137번길 13") == "충북 음성군 대소읍"
-    guest = app.test_client()
-    assert 'class="map-box"' not in guest.get("/m/E-3002").get_data(as_text=True)  # 기본: 지도 없음
+def test_no_map_anywhere(app):
+    """지도는 사무실 보안 때문에 넣지 않음 (손님·관리자 화면 모두)."""
     c = app.test_client()
     login(c)
-    c.post("/admin/listings/photos", data={"id": "E-3002", "op": "map", "show_area": "1", "csrf": csrf(c)})
-    page = guest.get("/m/E-3002").get_data(as_text=True)
-    assert 'class="map-box"' in page and "map.naver.com/p/search/" in page
-    assert "55" not in page.split('class="map-box"')[1].split("</div>")[0]  # 지번 없이 동네까지만
+    for path in ("/m/E-3001", "/admin/listings/edit?id=E-3001", "/listings"):
+        html = c.get(path).get_data(as_text=True)
+        assert "map.naver.com" not in html and "map.kakao.com" not in html and "지도" not in html, path
 
 
 def test_browse_menu_filters_and_blog(app):
     c = app.test_client()
     home = c.get("/").get_data(as_text=True)
-    tabs = re.findall(r'class="kind-tab[^"]*">([^<]+) <span>', home)
+    tabs = re.findall(r'class="kind-tab[^"]*">([^<]+)</a>', home)
     assert [t.strip() for t in tabs] == ["전체", "토지", "아파트", "공장/창고", "상가", "다가구/다세대", "원/투룸",
                                          "전원(단독)주택", "목장", "기타"]
     assert 'class="nav-browse"' not in home  # 위쪽 '매물 목록' 버튼은 뺌
     assert 'href="https://blog.naver.com/limsook520"' in home and "네이버 블로그" in home
     listing_page = c.get("/listings").get_data(as_text=True)
-    assert [t.strip() for t in re.findall(r'class="kind-tab[^"]*">([^<]+) <span>', listing_page)] == [t.strip() for t in tabs]
+    assert [t.strip() for t in re.findall(r'class="kind-tab[^"]*">([^<]+)</a>', listing_page)] == [t.strip() for t in tabs]
+    assert "<span>" not in home.split('class="menu-bar"')[1].split("</nav>")[0]  # 메뉴에 건수 없음
     n = lambda h: int(re.search(r"<strong>(\d+)</strong>건", h).group(1))
     all_n = n(listing_page)
     lease = c.get("/listings?kind=공장/창고&deal=임대").get_data(as_text=True)
@@ -126,3 +123,29 @@ def test_detail_page_info_and_next(app):
     assert "<dt>지목</dt>" in page and "<dt>용도지역</dt>" in page and "📞 바로 전화" in page
     assert "다음 매물 2 / " in page and second in page  # 목록과 같은 순서로 다음 매물
     assert "← 매물 목록" in page and "010-" not in page.split('id="inquiry"')[0]
+
+
+def test_detail_react_like_reject_and_admin_stats(app):
+    c = app.test_client()
+    lst = c.get("/listings?kind=토지").get_data(as_text=True)
+    first = re.findall(r'class="browse-item" href="([^"]+)"', lst)[0].replace("&amp;", "&")
+    page = c.get(first).get_data(as_text=True)
+    assert "♡ 관심" in page and "✕ 별로예요" in page and "너무 비싸요" in page
+    action = re.search(r'action="([^"]+/react)"', page).group(1)
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = c.post(action, data={"csrf": token, "action": "like", "kind": "토지"})
+    assert r.status_code == 302 and "kind=" in r.headers["Location"] and r.headers["Location"].endswith("#react")
+    page = c.get(r.headers["Location"].split("#")[0]).get_data(as_text=True)
+    assert "관심 매물로 저장했습니다" in page and 'class="badge">♡ 관심 매물' in page
+    # 다시 누르면 마지막 것만 (관심 -> 별로예요)
+    c.post(action, data={"csrf": token, "action": "reject", "reason": "너무 비싸요"})
+    page = c.get(first).get_data(as_text=True)
+    assert "✕ 별로예요 · 너무 비싸요" in page
+    assert c.post("/m/NOPE-999/react", data={"csrf": token, "action": "like"}).status_code == 404
+
+    a = app.test_client()
+    login(a)
+    t = a.get("/admin/traffic").get_data(as_text=True)
+    sec = t.split("♡ 관심 · ✕ 별로예요")[1]
+    assert "관심 0 · 별로예요 1" in sec and "너무 비싸요 1" in sec and "매물 상세" in sec
+    assert "010-" not in t

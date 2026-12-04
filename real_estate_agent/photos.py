@@ -1,4 +1,4 @@
-"""매물 사진 (관리자가 올림) + 손님에게 지도로 보여 줄 범위.
+"""매물 사진 (관리자가 올림).
 
 사진
 - 관리자 매물 수정 화면에서 여러 장을 올림 -> 손님 매물 상세·목록·추천 카드에 보임
@@ -7,9 +7,6 @@
 - 그림 파일인지 내용으로 확인 (JPEG·PNG·WEBP 만, 장당 15MB, 매물당 20장까지)
 - 파일은 data/listing_photos/ (GitHub 에 올라가지 않음), 매물 열쇠 = 손님에게 보이는 매물번호
 
-지도
-- 기본: 손님 화면은 지금처럼 시/군까지만 (지번·읍면리 숨김) -> 지도도 보여 주지 않음
-- 관리자가 매물마다 '읍·면·리까지 지도 공개' 를 켜면 그 동네(지번 없이)를 지도에서 볼 수 있음
 """
 
 from __future__ import annotations
@@ -21,7 +18,6 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote
 
 MAX_BYTES = 15 * 1024 * 1024
 MAX_PER_LISTING = 20
@@ -35,10 +31,6 @@ CREATE TABLE IF NOT EXISTS listing_photos (
     created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_listing_photos_key ON listing_photos(key);
-CREATE TABLE IF NOT EXISTS listing_map (
-    key TEXT PRIMARY KEY,
-    show_area INTEGER NOT NULL DEFAULT 0
-);
 """
 
 
@@ -132,40 +124,3 @@ def photo_file(db_path, folder: str, file: str) -> Optional[Path]:
         return None
     p = photo_dir(db_path) / folder / file
     return p if p.is_file() else None
-
-
-# ---------------------------------------------------------------------- 지도 공개 범위
-def show_area(conn, key: str) -> bool:
-    ensure_tables(conn)
-    row = conn.execute("SELECT show_area FROM listing_map WHERE key=?", (key,)).fetchone()
-    return bool(row and row[0])
-
-
-def set_show_area(conn, key: str, on: bool) -> None:
-    ensure_tables(conn)
-    conn.execute("INSERT INTO listing_map (key, show_area) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET show_area=excluded.show_area",
-                 (key, 1 if on else 0))
-    conn.commit()
-
-
-_AREA_END = re.compile(r".+(?:도|시|군|구|읍|면|동|리|가)$")
-_SIDO_SHORT = {"서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남",
-               "전북", "전남", "경북", "경남", "제주"}
-
-
-def area_address(address: str) -> str:
-    """지번 없이 동네까지: '충청북도 음성군 대소면 오류리 55' -> '충청북도 음성군 대소면 오류리'."""
-    out = []
-    for tok in (address or "").split():
-        if tok in _SIDO_SHORT:
-            out.append(tok)
-            continue
-        if re.search(r"\d", tok) or tok.startswith("산") and len(tok) <= 2 or not _AREA_END.fullmatch(tok):
-            break
-        out.append(tok)
-    return " ".join(out)
-
-
-def map_links(query: str) -> dict[str, str]:
-    q = quote(query)
-    return {"naver": f"https://map.naver.com/p/search/{q}", "kakao": f"https://map.kakao.com/?q={q}"}

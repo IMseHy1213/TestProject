@@ -6,7 +6,6 @@
   <h1>{{ title }}</h1>
   <p class="meta">정확한 위치·현장 안내는 사무실로 문의해 주세요.</p>
   {% if pics is defined %}{% include "_gallery.html" %}{% endif %}
-  {% if area_map is defined %}{% include "_map_box.html" %}{% endif %}
   <ol class="mini-cards share-cards">
     {% for c in cards %}
     <li class="mini">{% set rank_no = loop.index %}{% set hide_rank = cards | length == 1 %}{% set hide_thumb = pics is defined and pics %}{% include "_listing_card_body.html" %}</li>

@@ -108,14 +108,84 @@ def report(conn, days: int = 30, today: Optional[date] = None) -> dict:
     for lst, src, n in q("SELECT listing, source, COUNT(*) FROM visits WHERE day BETWEEN ? AND ? AND listing != '' "
                          "AND source != '사이트 안 이동' GROUP BY listing, source ORDER BY COUNT(*) DESC"):
         top_src.setdefault(lst, src)
+    listings_out = [{"no": no, "views": n, "visitors": v, "source": top_src.get(no, "")} for no, n, v in listings]
     pages = q("SELECT page, COUNT(*) FROM visits WHERE day BETWEEN ? AND ? GROUP BY page ORDER BY COUNT(*) DESC")
     devices = dict(q("SELECT device, COUNT(*) FROM visits WHERE day BETWEEN ? AND ? GROUP BY device"))
+    for r in listings_out:
+        r["source"] = r["source"] or "사이트 안 이동"  # 목록·추천에서 눌러 들어옴
     return {"days": days, "start": start.isoformat(), "end": today.isoformat(), "views": views, "prev_views": prev,
             "change": (round((views - prev) / prev * 100) if prev else None), "visitors": visitors,
             "sources": [{"name": s, "count": n, "pct": round(n / entries * 100) if entries else 0} for s, n in sources],
             "top_source": sources[0][0] if sources else "",
             "daily": daily, "max_daily": max([n for _, n in daily] + [1]),
-            "listings": [{"no": no, "views": n, "visitors": v, "source": top_src.get(no, "")} for no, n, v in listings],
+            "listings": listings_out,
             "pages": [{"name": PAGES.get(p, p), "count": n} for p, n in pages],
             "devices": devices,
             "today": per_day.get(today.isoformat(), 0)}
+
+
+# ---------------------------------------------------------------------- ♡ 관심 / ✕ 별로예요 통계
+REACTION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS listing_reactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    day TEXT NOT NULL,
+    listing TEXT NOT NULL,
+    action TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    visitor TEXT NOT NULL,
+    place TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reactions_day ON listing_reactions(day);
+"""
+PLACES = {"detail": "매물 상세", "agent": "AI 상담"}
+
+
+def ensure_reactions(conn) -> None:
+    conn.executescript(REACTION_SCHEMA)
+
+
+def react(conn, listing: str, action: str, reason: str, visitor_id: str, secret: str, place: str,
+          now: Optional[datetime] = None) -> None:
+    """손님 한 명이 한 매물에 남긴 반응 (같은 손님이 다시 누르면 마지막 것으로 바뀜). 개인정보 없이 코드로만."""
+    if action not in {"like", "reject"} or not listing:
+        return
+    now = now or datetime.now()
+    ensure_reactions(conn)
+    who = hashlib.sha256(f"{secret}|reaction|{visitor_id}".encode("utf-8")).hexdigest()[:16]
+    conn.execute("DELETE FROM listing_reactions WHERE listing=? AND visitor=?", (listing[:40], who))
+    conn.execute("INSERT INTO listing_reactions (ts, day, listing, action, reason, visitor, place) VALUES (?,?,?,?,?,?,?)",
+                 (now.isoformat(timespec="seconds"), now.strftime("%Y-%m-%d"), listing[:40], action,
+                  (reason or "")[:40], who, place if place in PLACES else "detail"))
+    conn.commit()
+
+
+def my_reaction(conn, listing: str, visitor_id: str, secret: str) -> Optional[dict]:
+    ensure_reactions(conn)
+    who = hashlib.sha256(f"{secret}|reaction|{visitor_id}".encode("utf-8")).hexdigest()[:16]
+    row = conn.execute("SELECT action, reason FROM listing_reactions WHERE listing=? AND visitor=?",
+                       (listing, who)).fetchone()
+    return {"action": row[0], "reason": row[1]} if row else None
+
+
+def reaction_report(conn, days: int = 30, today: Optional[date] = None) -> dict:
+    ensure_reactions(conn)
+    today = today or date.today()
+    args = ((today - timedelta(days=days - 1)).isoformat(), today.isoformat())
+    rows = conn.execute("SELECT listing, action, reason, place FROM listing_reactions WHERE day BETWEEN ? AND ?",
+                        args).fetchall()
+    per: dict[str, dict] = {}
+    reasons: dict[str, int] = {}
+    for listing, action, reason, place in rows:
+        r = per.setdefault(listing, {"no": listing, "like": 0, "reject": 0, "reasons": {}, "places": set()})
+        r[action] += 1
+        r["places"].add(PLACES.get(place, place))
+        if action == "reject" and reason:
+            r["reasons"][reason] = r["reasons"].get(reason, 0) + 1
+            reasons[reason] = reasons.get(reason, 0) + 1
+    items = sorted(per.values(), key=lambda r: (-(r["like"] + r["reject"]), -r["like"]))[:15]
+    for r in items:
+        r["top_reasons"] = " · ".join(f"{k} {v}" for k, v in sorted(r["reasons"].items(), key=lambda kv: -kv[1])[:3])
+        r["places"] = " · ".join(sorted(r["places"]))
+    return {"likes": sum(r["like"] for r in per.values()), "rejects": sum(r["reject"] for r in per.values()),
+            "items": items, "reasons": sorted(reasons.items(), key=lambda kv: -kv[1])[:6]}

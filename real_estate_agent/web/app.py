@@ -250,6 +250,13 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                    retry_url=url_for("index"), retry_label="처음 화면으로"), 403
 
     @app.context_processor
+    def inject_menu():
+        """손님 화면 맨 위 매물 메뉴판 (관리자 화면에는 없음)."""
+        if request.path.startswith("/admin"):
+            return {"menu_tabs": []}
+        return {"menu_tabs": KIND_TABS, "menu_active": request.args.get("kind", "")}
+
+    @app.context_processor
     def inject_admin_layout():
         """관리자 화면(로그인한 뒤)은 왼쪽 메뉴가 있는 대시보드 모양."""
         if not (request.path.startswith("/admin") and is_admin()):
@@ -388,7 +395,6 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             "id": l.listing_id, "office_no": l.office_no if admin else public_office_no(l.office_no),
             "public_no": public_office_no(l.office_no),  # 휴대폰 QR 주소용 (관리자에게도 괄호 속 이름은 주소에 넣지 않음)
             "photos": photo_urls(_photos.listing_key(l), _photos.photos(agent.storage.conn, _photos.listing_key(l))),
-            "map": map_view(l, admin),
             "address": l.address if admin else mask_address(l.address),
             "jimok": l.jimok or "미기재", "zoning": l.zoning or "미기재",
             "area_m2": f"{l.area_m2:,.0f}", "area_pyeong": f"{l.area_pyeong:,.0f}",
@@ -457,7 +463,6 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             l = public_map().get(no.strip()[:40])
             card = agent_card(l.listing_id, False, []) if l else None
             pics = photo_urls(_photos.listing_key(l), _photos.photos(agent.storage.conn, _photos.listing_key(l))) if l else []
-            area_map = map_view(l) if l else None
         if card is None:
             return render_template("error.html", message="이 매물은 지금 소개하지 않는 매물입니다. 사무실로 문의해 주세요.",
                                    retry_url=url_for("index"), retry_label="다른 매물 찾기"), 404
@@ -486,12 +491,44 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                   ("거래", l.deal_type, ""), ("도로", l.road_access or "상담 시 안내", "")]
         if l.registered_date:
             facts.append(("등록일", l.registered_date.isoformat(), ""))
+        from .. import traffic
+
+        with lock:
+            mine = traffic.my_reaction(agent.storage.conn, card["public_no"], visitor_owner(), app.config["SECRET_KEY"])
         return render_template("listing_detail.html", card=card, l=l, kind=kind, facts=facts, title=f"매물번호 {card['public_no']}",
-                               pics=pics, area_map=area_map, prev_l=prev_l, next_l=next_l,
+                               mine=mine, react_msg=session.pop("detail_msg", ""), quick_reasons=QUICK_REASONS, args=args,
+                               pics=pics, prev_l=prev_l, next_l=next_l,
                                pos=pos + 1, total=len(ordered), back_url=url_for("browse", **args),
                                share_path=url_for("phone_listing", no=card["public_no"]),
                                inquiry_prefill={"purpose": "찾아요", "kind": kind,
                                                 "message": f"매물번호 {card['public_no']} 문의합니다."})
+
+    @app.post("/m/<path:no>/react")
+    def listing_react(no: str):
+        """매물 상세의 ♡ 관심 / ✕ 별로예요: AI 상담 기억·학습에 넣고(다음 추천에 반영), 관리자 통계에 셈."""
+        from .. import traffic
+        from ..tool_agent.tools import tool_id
+
+        action = "like" if request.form.get("action") == "like" else "reject"
+        reason = (request.form.get("reason") or "")[:40]
+        with lock:
+            l = public_map().get(no.strip()[:40])
+        if l is None:
+            abort(404)
+        owner = visitor_owner()
+        try:  # 이 방문자의 AI 상담 기억·취향 학습에 넣음 (AI 상담 카드의 ♡/✕ 와 같은 길)
+            cid = session.get("cid") or agent_service.open(owner, None, reuse_recent=True)["cid"]
+            session["cid"] = cid
+            agent_service.listing_feedback(owner, cid, tool_id(l), action, reason)
+        except (Busy, ValueError) as e:
+            log.info("매물 상세 반응을 AI 기억에 넣지 못함: %s", e)
+        with lock:
+            traffic.react(agent.storage.conn, public_office_no(l.office_no), action, reason, owner,
+                          app.config["SECRET_KEY"], "detail")
+        session["detail_msg"] = ("♡ 관심 매물로 저장했습니다. AI 상담에서도 기억해 비슷한 매물을 먼저 보여 드립니다." if action == "like"
+                                 else "✕ 알려 주셔서 감사합니다. 다음 추천부터 이 매물은 빼고, 말씀하신 점을 반영합니다.")
+        args = {k: v for k, v in request.form.items() if k in BROWSE_KEYS and v}
+        return redirect(url_for("phone_listing", no=public_office_no(l.office_no), **args) + "#react")
 
     @app.get("/share")
     def phone_share():
@@ -514,16 +551,6 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     def photo_urls(key: str, files: list) -> list[dict]:
         return [{"id": p["id"], "big": url_for("listing_photo", folder=p["folder"], file=p["file"]),
                  "small": url_for("listing_photo", folder=p["folder"], file="t_" + p["file"])} for p in files]
-
-    def map_view(l, admin: bool = False) -> Optional[dict]:
-        """손님: 관리자가 '동네까지 지도 공개' 를 켠 매물만 (지번 없이). 관리자: 전체 주소."""
-        key = _photos.listing_key(l)
-        if admin:
-            return {"query": l.address, "label": l.address, **_photos.map_links(l.address)}
-        if not _photos.show_area(agent.storage.conn, key):
-            return None
-        area = _photos.area_address(l.address)
-        return {"query": area, "label": area, **_photos.map_links(area)} if area else None
 
     @app.get("/photos/<folder>/<file>")
     def listing_photo(folder: str, file: str):
@@ -1020,9 +1047,17 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         """매물 카드 ♡ 관심 / ✕ 별로예요 → 기록 + 온라인 학습 (다음 검색부터 순서에 반영)."""
         action = "like" if request.form.get("action") == "like" else "reject"
         reason = (request.form.get("reason") or "")[:60]
+        pid = (request.form.get("id") or "")[:100]
         try:
-            r = agent_service.listing_feedback(visitor_owner(), session.get("cid") or "",
-                                               (request.form.get("id") or "")[:100], action, reason)
+            r = agent_service.listing_feedback(visitor_owner(), session.get("cid") or "", pid, action, reason)
+            from .. import traffic
+            from ..tool_agent.tools import tool_id
+
+            with lock:  # 관리자 '유입 현황' 의 관심/별로예요 통계에도 셈
+                l = next((x for x in agent.customer_listings() if tool_id(x) == pid), None)
+                if l is not None:
+                    traffic.react(agent.storage.conn, public_office_no(l.office_no), action, reason, visitor_owner(),
+                                  app.config["SECRET_KEY"], "agent")
             learned = ", ".join(r.get("배운_점") or [])
             session["agent_msg"] = ("♡ 관심 매물로 기록했습니다." if action == "like" else
                                     "✕ 이 매물은 앞으로 빼고 찾습니다.") + (
@@ -1374,7 +1409,13 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             l = by_no.get(r["no"])
             r.update(id=l.listing_id if l else "", kind=(l.kind_label if l and l.property_type != "토지" else "토지") if l else "",
                      where=l.address if l else "(지금 없는 매물)")
-        return render_template("traffic.html", rep=rep, days=days)
+        with lock:
+            reactions = traffic.reaction_report(agent.storage.conn, days)
+        for r in reactions["items"]:
+            l = by_no.get(r["no"])
+            r.update(id=l.listing_id if l else "", where=l.address if l else "(지금 없는 매물)",
+                     kind=(l.kind_label if l.property_type != "토지" else "토지") if l else "")
+        return render_template("traffic.html", rep=rep, days=days, reactions=reactions)
 
     @app.post("/admin/connection-check")
     def admin_connection_check():
@@ -1509,10 +1550,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             current = agent.find_listing(listing_id) if listing_id else None
             pkey = _photos.listing_key(current) if current else ""
             pics = photo_urls(pkey, _photos.photos(agent.storage.conn, pkey)) if pkey else []
-            area_on = _photos.show_area(agent.storage.conn, pkey) if pkey else False
-            area = _photos.area_address(current.address) if current else ""
-            full_map = _photos.map_links(current.address) if current else {}
-        return render_template("listing_form.html", pics=pics, area_on=area_on, area=area, full_map=full_map,
+        return render_template("listing_form.html", pics=pics,
                                message=session.pop("admin_msg", "") if mode == "edit" else "", mode=mode, v=values, listing_id=listing_id, errors=list(errors),
                                jimok_choices=JIMOK_TYPES, zoning_choices=ZONING_TYPES,
                                kind_choices=PROPERTY_TYPES, deal_choices=DEAL_TYPES, statuses=LISTING_STATUSES,
@@ -1606,7 +1644,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
 
     @app.post("/admin/listings/photos")
     def admin_listing_photos():
-        """매물 사진 올리기 (여러 장) / 지우기 / 동네 지도 공개."""
+        """매물 사진 올리기 (여러 장) / 지우기."""
         if not is_admin():
             abort(403)
         lid = (request.form.get("id") or "").strip()[:100]
@@ -1622,10 +1660,6 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                     msgs.append("사진을 지웠습니다.")
                 except ValueError:
                     pass
-            elif op == "map":
-                on = request.form.get("show_area") == "1"
-                _photos.set_show_area(agent.storage.conn, key, on)
-                msgs.append("손님 화면에 동네(읍·면·리) 지도를 보여 줍니다." if on else "손님 화면의 지도를 숨겼습니다.")
             else:
                 ok = 0
                 for f in request.files.getlist("photos")[:_photos.MAX_PER_LISTING]:
