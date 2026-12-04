@@ -165,3 +165,24 @@ def test_missing_pillow_is_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(builtins, "__import__", no_pil)
     r = photos.sync_folder_photos(conn, tmp_path / "w.db", {"K-1": [tmp_path / "매물 사진.png"]})
     assert r["added"] == 0 and r["failed"] == 1 and "Pillow" in r["errors"][0]
+
+
+def test_ensure_pillow_installs_into_running_python(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    assert photos.ensure_pillow() == (True, "")  # 이미 있으면 아무것도 안 함
+    state = {"ok": False}
+    monkeypatch.setattr(photos, "pillow_ok", lambda: state["ok"])
+    seen = []
+
+    def fake_pip(cmd, **k):
+        seen.append(cmd)
+        state["ok"] = True
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    assert photos.ensure_pillow(runner=fake_pip)[0] is True
+    assert seen[0][:4] == [sys.executable, "-m", "pip", "install"]  # 지금 실행 중인 파이썬에 설치
+    state["ok"] = False
+    ok, msg = photos.ensure_pillow(runner=lambda cmd, **k: SimpleNamespace(returncode=1, stdout="", stderr="offline"))
+    assert not ok and "requirements.txt" in msg and "offline" in msg

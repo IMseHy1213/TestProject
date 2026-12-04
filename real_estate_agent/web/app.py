@@ -1829,8 +1829,15 @@ def run(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True, se
 
             webbrowser.open(url)
         return False
+    from .. import photos as _ph
+
+    ok, why = _ph.ensure_pillow()  # 사진 도구가 없으면 매물 사진이 하나도 안 보임 -> 켤 때 설치
+    if not ok:
+        print(f"\n⚠ {why}")
     app = create_app(settings)
     app.config["VERSION"] = version_text()
+    for line in _ph.status_lines(app.config["AGENT"]):
+        print("   " + line)
     app.config["AGENT"].llm.warm_up_background()  # AI 패키지는 화면을 띄운 뒤 뒤에서 불러옴
     print(f"\n🌐 웹 서비스 시작: {url}   (종료: Ctrl+C)")
     print(f"   코드 버전: {app.config['VERSION']}   (최신 코드 받기: python main.py update)")

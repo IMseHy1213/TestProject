@@ -234,3 +234,50 @@ def parcel_key(text: str) -> str:
     """'진천군 이월면 미잠리 97-1 외 3필지' -> '미잠리97-1' (주소와 폴더 이름을 맞춰 볼 때)."""
     m = _PARCEL.search(unicodedata.normalize("NFC", text or ""))
     return f"{m.group(1)}{'산' if m.group(2) else ''}{m.group(3)}" if m else ""
+
+
+def pillow_ok() -> bool:
+    try:
+        import PIL  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def ensure_pillow(install: bool = True, runner=None) -> tuple[bool, str]:
+    """사진 도구(Pillow)가 지금 프로그램을 실행하는 파이썬에 있는지. 없으면 그 파이썬에 설치를 시도."""
+    import subprocess
+    import sys
+
+    if pillow_ok():
+        return True, ""
+    msg = f"사진 도구(Pillow)가 이 파이썬에 없습니다: {sys.executable}"
+    if not install:
+        return False, msg
+    print(f"\n📷 {msg}\n   매물 사진을 보여 주려면 필요해서 지금 설치합니다 (1분 정도, 인터넷 필요) …")
+    run = runner or subprocess.run
+    r = run([sys.executable, "-m", "pip", "install", "Pillow>=10.0", "--disable-pip-version-check", "-q"],
+            capture_output=True, text=True)
+    import importlib
+
+    importlib.invalidate_caches()
+    if getattr(r, "returncode", 1) == 0 and pillow_ok():
+        print("   ✅ 사진 도구를 설치했습니다.")
+        return True, ""
+    err = ((getattr(r, "stderr", "") or "") + (getattr(r, "stdout", "") or "")).strip()[-300:]
+    return False, (msg + " - 자동 설치에 실패했습니다. 터미널에서 직접:  "
+                   f'"{sys.executable}" -m pip install -r requirements.txt' + (f"\n   ({err})" if err else ""))
+
+
+def status_lines(agent) -> list[str]:
+    """시작 화면·photos-check 용: 매물 폴더 사진 가져오기 결과."""
+    st = getattr(agent, "photo_status", {}) or {}
+    lines = [f"📷 매물 사진: 사진 폴더 {st.get('folders', 0)}곳 → 매물 {st.get('listings', 0)}건에 연결"
+             + (f", 이번에 새로 {st['added']}장" if st.get("added") else "")
+             + (f", 실패 {st['failed']}장" if st.get("failed") else "")]
+    for e in (st.get("errors") or [])[:5]:
+        lines.append(f"   ⚠ {e}")
+    if st.get("unmatched"):
+        lines.append(f"   ⚠ 어느 매물인지 못 찾은 사진 폴더 {len(st['unmatched'])}곳: " + ", ".join(st["unmatched"][:5]))
+    return lines

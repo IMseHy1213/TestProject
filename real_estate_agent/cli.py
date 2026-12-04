@@ -695,6 +695,8 @@ def build_parser() -> argparse.ArgumentParser:
     up = sub.add_parser("update", help="GitHub 에서 최신 코드 받기 (git pull 이 멈출 때도: 바뀐 파일은 보관함에 옮겨 둠)")
     up.add_argument("--yes", action="store_true", help="묻지 않고 진행")
     sub.add_parser("version", help="지금 폴더의 코드 버전 보기")
+    pc = sub.add_parser("photos-check", help="매물 사진이 안 보일 때: 사진 도구·사진 폴더·매물 연결 상태 점검")
+    pc.add_argument("no", nargs="?", default="", help="(선택) 매물번호, 예: Y.260730")
     bk = sub.add_parser("backup", help="매물·data 폴더·키 파일을 날짜별로 백업 (예: python main.py backup E:\\ = USB)")
     bk.add_argument("dest", nargs="?", default="", help="백업할 곳 (비우면 프로젝트의 '백업' 폴더)")
     ws = sub.add_parser("windows-setup", help="사무실 PC(윈도 10·11): 바탕화면 아이콘 + (선택) 켤 때 자동 실행 · 절전 끄기")
@@ -810,6 +812,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         from .windows_setup import run as windows_setup
 
         return windows_setup(autostart=args.autostart)
+    if cmd == "photos-check":
+        return photos_check(settings, args.no)
     if cmd == "version":
         from .updater import version
 
@@ -955,3 +959,34 @@ def export(agent: RealEstateAgent, out: str) -> None:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def photos_check(settings, no: str = "") -> int:
+    """매물 사진 점검: 어떤 파이썬으로 실행 중인지, 사진 도구, 매물 폴더에서 찾은 사진, 매물 연결."""
+    import sys
+
+    from . import photos
+    from .agent import public_office_no
+
+    print(f"실행 중인 파이썬: {sys.executable}")
+    ok, why = photos.ensure_pillow()
+    print("사진 도구(Pillow): " + ("있음 ✅" if ok else "없음 ❌\n   " + why))
+    print(f"매물 폴더: {settings.data_dir}")
+    agent = RealEstateAgent(settings)
+    agent.sync()
+    for line in photos.status_lines(agent):
+        print(line)
+    folders = photos.find_photo_folders(settings.data_dir)
+    for f in folders[:5]:
+        print(f"   예) {f.name}: " + ", ".join(p.name for p in photos.folder_photo_files(f)))
+    if no:
+        l = next((x for x in agent.listings() + agent.hidden_listings
+                  if public_office_no(x.office_no) == no or x.office_no == no or x.listing_id == no), None)
+        if l is None:
+            print(f"매물번호 {no}: 찾지 못했습니다")
+        else:
+            pics = photos.photos(agent.storage.conn, photos.listing_key(l))
+            print(f"매물번호 {no}: 사진 {len(pics)}장 · 엑셀 {l.source_file}")
+            if not pics:
+                print("   → 이 엑셀이 든 폴더(또는 이름의 '…리 지번' 이 같은 폴더)에 '매물사진.png' 같은 파일이 있는지 확인하세요")
+    return 0 if ok else 1
