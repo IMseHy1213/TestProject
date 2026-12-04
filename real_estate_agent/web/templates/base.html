@@ -29,7 +29,6 @@
           <button class="link">로그아웃</button>
         </form>
       {% else %}
-        <a href="{{ url_for('browse') }}" class="nav-browse">매물 목록</a>
         {% if show_inquiry %}<a href="#inquiry" class="nav-inquiry">📝 매물 접수</a>{% endif %}
         {% if not via_internet %}<a href="{{ url_for('admin') }}" class="muted">관리자</a>{% endif %}{# 인터넷 손님에게는 관리자 링크를 보이지 않음 #}
       {% endif %}

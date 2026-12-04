@@ -43,7 +43,7 @@ def test_result_detail_qr_opens_that_listing_on_phone(app):
     assert "스마트폰으로 스캔하고 현장 가는 길에 다시 보기·바로 문의하기" in html
     assert f'data-share-url="http://192.168.0.12:8000/m/{no}?src=share"' in html
     page = c.get(f"/m/{no}").get_data(as_text=True)
-    assert f"매물번호 {no}" in page and "중개사에게 바로 전화" in page and "***" in page  # 지번은 가림
+    assert f"매물번호 {no}" in page and "📞 바로 전화" in page and "***" in page  # 지번은 가림
     assert "010-" not in page.split('id="inquiry"')[0]  # 소유자 연락처 없음
     assert f"매물번호 {no} 문의합니다." in page  # 아래 매물 접수 폼에 미리 채움
     assert 'class="mini-rank"' not in page  # 매물 하나면 순위 표시 없음

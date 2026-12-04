@@ -13,6 +13,8 @@
 
   <form method="get" action="{{ url_for('browse') }}" class="browse-filter">
     {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+    <label>거래<select name="deal"><option value="">전체</option>
+      {% for d in ["매매", "임대"] %}<option value="{{ d }}" {% if deal == d %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></label>
     <label>지역<select name="region"><option value="">전체</option>
       {% for r in regions %}<option value="{{ r }}" {% if f.region == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
     <label>지목<select name="jimok"><option value="">전체</option>
@@ -35,7 +37,7 @@
   <ul class="browse-list">
     {% for r in rows %}
     <li>
-      <a class="browse-item" href="{{ url_for('phone_listing', no=r.no) }}">
+      <a class="browse-item" href="{{ r.url }}">
         <span class="browse-thumb">{% if r.thumb %}<img src="{{ r.thumb }}" alt="매물 {{ r.no }} 사진" loading="lazy">{% else %}<span class="no-photo" aria-hidden="true">🏞</span>{% endif %}</span>
         <span class="browse-body">
           <span class="browse-top"><span class="tag kind">{{ r.kind }}</span> <strong>{{ r.no }}</strong> · {{ r.address }}</span>
@@ -54,8 +56,15 @@
   </nav>
   {% endif %}
   {% else %}
-  <div class="card empty"><h2>조건에 맞는 매물이 없습니다.</h2>
-    <p>조건을 넓혀 보시거나 <a href="#inquiry">📝 매물 접수</a>로 찾으시는 매물을 남겨 주세요.</p></div>
+  <div class="card empty">
+    {% if kind and not counts.get(kind) %}
+      <h2>지금 등록된 {{ kind }} 매물이 없습니다.</h2>
+      <p>찾으시는 {{ kind }} 매물을 <a href="#inquiry">📝 매물 접수</a>에 남겨 주시면 사무실에서 확인하고 연락드리겠습니다.</p>
+    {% else %}
+      <h2>조건에 맞는 매물이 없습니다.</h2>
+      <p>조건을 넓혀 보시거나 <a href="#inquiry">📝 매물 접수</a>로 찾으시는 매물을 남겨 주세요.</p>
+    {% endif %}
+  </div>
   {% endif %}
 </section>
 {% endblock %}

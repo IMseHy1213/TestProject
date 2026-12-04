@@ -255,3 +255,27 @@ document.querySelectorAll('a[href="#inquiry"]:not(.no-match-btn)').forEach(funct
     if (pop) pop.classList.add("open");
   });
 });
+
+// 매물 상세: 사진 넘겨 보기 (‹ › 버튼, 작은 사진 누르기, 키보드 ← →)
+(function () {
+  var main = document.getElementById("viewer-main");
+  var thumbs = Array.prototype.slice.call(document.querySelectorAll(".viewer-thumbs a"));
+  if (!main || thumbs.length < 2) return;
+  var n = document.getElementById("viewer-n"), cur = 0;
+  function show(i) {
+    cur = (i + thumbs.length) % thumbs.length;
+    main.src = thumbs[cur].getAttribute("data-big");
+    main.alt = main.alt.replace(/\d+$/, String(cur + 1));
+    thumbs.forEach(function (t, k) { t.classList.toggle("on", k === cur); });
+    if (n) n.textContent = String(cur + 1);
+  }
+  thumbs.forEach(function (t, k) { t.addEventListener("click", function (ev) { ev.preventDefault(); show(k); }); });
+  var prev = document.querySelector(".viewer-btn.prev"), next = document.querySelector(".viewer-btn.next");
+  if (prev) prev.addEventListener("click", function () { show(cur - 1); });
+  if (next) next.addEventListener("click", function () { show(cur + 1); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.target.closest && ev.target.closest("input, textarea, select")) return;
+    if (ev.key === "ArrowLeft") show(cur - 1);
+    if (ev.key === "ArrowRight") show(cur + 1);
+  });
+})();

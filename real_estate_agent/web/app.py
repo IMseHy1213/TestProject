@@ -461,9 +461,34 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         if card is None:
             return render_template("error.html", message="이 매물은 지금 소개하지 않는 매물입니다. 사무실로 문의해 주세요.",
                                    retry_url=url_for("index"), retry_label="다른 매물 찾기"), 404
-        kind = "공장/창고" if l.property_type == "공장" else "토지"
-        return render_template("listing_share.html", cards=[card], title=f"매물번호 {card['public_no']}",
-                               pics=pics, area_map=area_map, detail=l,
+        kind = kind_of(l)
+        # 매물 목록에서 왔으면 그 목록과 같은 순서로 이전/다음 매물
+        args = {k: v for k, v in request.args.items() if k in BROWSE_KEYS and v}
+        with lock:
+            ordered, _ = browse_filter(request.args)
+            ids = [x.listing_id for x in ordered]
+            pos = ids.index(l.listing_id) if l.listing_id in ids else -1
+
+            def neighbor(i):
+                if not (0 <= i < len(ordered)) or pos < 0:
+                    return None
+                n = ordered[i]
+                return {"no": public_office_no(n.office_no), "url": url_for("phone_listing", no=public_office_no(n.office_no), **args),
+                        "title": f"{n.kind_label if n.property_type != '토지' else '토지'} · {mask_address(n.address)}",
+                        "price": n.price_text, "thumb": first_thumb(n)}
+            prev_l, next_l = neighbor(pos - 1), neighbor(pos + 1)
+        facts = [("대지면적" if l.property_type == "공장" else "면적", f"{l.area_pyeong:,.0f}평", f"{l.area_m2:,.0f}㎡")]
+        if l.building_area_pyeong:
+            facts.append(("건물면적", f"{l.building_area_pyeong:,.0f}평", f"{l.building_area_m2:,.0f}㎡"))
+        if l.price_per_pyeong and l.property_type == "토지":
+            facts.append(("평당가", f"{l.price_per_pyeong:,.0f}만원", ""))
+        facts += [("지목", l.jimok or "미기재", ""), ("용도지역", l.extra.get("_지역지구") or l.zoning or "미기재", ""),
+                  ("거래", l.deal_type, ""), ("도로", l.road_access or "상담 시 안내", "")]
+        if l.registered_date:
+            facts.append(("등록일", l.registered_date.isoformat(), ""))
+        return render_template("listing_detail.html", card=card, l=l, kind=kind, facts=facts, title=f"매물번호 {card['public_no']}",
+                               pics=pics, area_map=area_map, prev_l=prev_l, next_l=next_l,
+                               pos=pos + 1, total=len(ordered), back_url=url_for("browse", **args),
                                share_path=url_for("phone_listing", no=card["public_no"]),
                                inquiry_prefill={"purpose": "찾아요", "kind": kind,
                                                 "message": f"매물번호 {card['public_no']} 문의합니다."})
@@ -514,21 +539,29 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         resp = send_file(path, mimetype="image/jpeg", max_age=3600)
         return resp
 
-    KIND_TABS = [("", "전체"), ("토지", "토지"), ("공장", "공장"), ("공장매매", "공장 매매"), ("공장임대", "공장 임대")]
+    # 매물 메뉴판: 매물 접수 폼의 종류와 같은 구성 (사무실 매물은 지금 토지·공장/창고만 있고 나머지는 0건)
+    KIND_TABS = [("", "전체")] + [(k, k) for k in INQUIRY_KINDS]
+
+    def kind_of(l) -> str:
+        """매물 -> 메뉴판 종류 (토지 / 공장/창고 …)."""
+        return {"토지": "토지", "공장": "공장/창고"}.get(l.property_type, "기타")
 
     def kind_counts(ls) -> dict[str, int]:
-        return {"": len(ls), "토지": sum(l.property_type == "토지" for l in ls),
-                "공장": sum(l.property_type == "공장" for l in ls),
-                "공장매매": sum(l.property_type == "공장" and l.for_sale for l in ls),
-                "공장임대": sum(l.property_type == "공장" and l.for_lease for l in ls)}
+        out = {k: 0 for k, _ in KIND_TABS}
+        out[""] = len(ls)
+        for l in ls:
+            out[kind_of(l)] = out.get(kind_of(l), 0) + 1
+        return out
 
-    @app.get("/listings")
-    def browse():
-        """AI 없이 직접 찾기: 종류·지역·지목·가격·면적으로 걸러 목록으로 봄 (매물장처럼)."""
+    BROWSE_KEYS = ("kind", "deal", "region", "jimok", "pmin", "pmax", "amin", "amax", "q", "sort")
+
+    def browse_filter(a) -> tuple[list, dict]:
+        """매물 목록 조건 -> (걸러서 정렬한 매물, 조건). 매물 상세의 '이전/다음 매물' 도 같은 순서를 씀."""
         from ..agent import public_region
 
-        a = request.args
         kind = a.get("kind", "") if a.get("kind", "") in dict(KIND_TABS) else ""
+        deal = a.get("deal", "") if a.get("deal") in {"매매", "임대"} else ""
+
         def num(name):
             try:
                 v = float((a.get(name) or "").replace(",", ""))
@@ -538,19 +571,11 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         pmin, pmax, amin, amax = num("pmin"), num("pmax"), num("amin"), num("amax")  # 가격: 만원, 면적: 평
         region, jimok, q = (a.get("region") or "")[:20], (a.get("jimok") or "")[:10], (a.get("q") or "").strip()[:40]
         sort = a.get("sort", "new") if a.get("sort") in {"new", "price", "price_desc", "area", "ppp"} else "new"
-        with lock:
-            all_ls = agent.customer_listings()
-            thumbs = _photos.first_photos(agent.storage.conn)
-        counts = kind_counts(all_ls)
-        regions = sorted({public_region(l.address) for l in all_ls if public_region(l.address)})
-        jimoks = sorted({l.jimok for l in all_ls if l.jimok})
         ls = []
-        for l in all_ls:
-            if kind == "토지" and l.property_type != "토지" or kind == "공장" and l.property_type != "공장":
+        for l in agent.customer_listings():
+            if kind and kind_of(l) != kind:
                 continue
-            if kind == "공장매매" and not (l.property_type == "공장" and l.for_sale):
-                continue
-            if kind == "공장임대" and not (l.property_type == "공장" and l.for_lease):
+            if deal == "매매" and not l.for_sale or deal == "임대" and not l.for_lease:
                 continue
             if region and public_region(l.address) != region or jimok and l.jimok != jimok:
                 continue
@@ -567,6 +592,21 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                "price_desc": lambda l: l.price_manwon if l.for_sale else (l.deposit_manwon or 0),
                "area": lambda l: l.area_pyeong, "ppp": lambda l: l.price_per_pyeong or 10 ** 9}[sort]
         ls.sort(key=key, reverse=sort in {"new", "price_desc", "area"})
+        return ls, {"kind": kind, "deal": deal, "sort": sort}
+
+    @app.get("/listings")
+    def browse():
+        """AI 없이 직접 찾기: 종류·거래·지역·지목·가격·면적으로 걸러 목록으로 봄 (매물장처럼)."""
+        from ..agent import public_region
+
+        a = request.args
+        with lock:
+            all_ls = agent.customer_listings()
+            thumbs = _photos.first_photos(agent.storage.conn)
+            ls, cond = browse_filter(a)
+        counts = kind_counts(all_ls)
+        regions = sorted({public_region(l.address) for l in all_ls if public_region(l.address)})
+        jimoks = sorted({l.jimok for l in all_ls if l.jimok})
         try:
             page = max(1, int(a.get("page", "1")))
         except ValueError:
@@ -574,19 +614,23 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         per = 20
         pages = max(1, (len(ls) + per - 1) // per)
         page = min(page, pages)
+        args = {k: v for k, v in a.items() if k in BROWSE_KEYS and v}
         rows = []
         for l in ls[(page - 1) * per:page * per]:
-            k = _photos.listing_key(l)
-            t = thumbs.get(k)
-            rows.append({"no": public_office_no(l.office_no), "kind": l.kind_label if l.property_type != "토지" else "토지",
+            t = thumbs.get(_photos.listing_key(l))
+            no = public_office_no(l.office_no)
+            rows.append({"no": no, "url": url_for("phone_listing", no=no, **args),
+                         "kind": l.kind_label if l.property_type != "토지" else "토지",
                          "address": mask_address(l.address), "jimok": l.jimok or "-", "zoning": l.zoning or "-",
                          "pyeong": f"{l.area_pyeong:,.0f}", "price_lines": l.price_lines,
                          "ppp": f"{l.price_per_pyeong:,.0f}" if l.price_per_pyeong and l.property_type == "토지" else "",
                          "features": [f.lstrip("● ").strip() for f in (l.features or "").split(" / ") if f.strip()][:3],
                          "thumb": url_for("listing_photo", folder=t["folder"], file="t_" + t["file"]) if t else ""})
-        args = {k: v for k, v in a.items() if k != "page" and v}
-        return render_template("browse.html", rows=rows, total=len(ls), counts=counts, tabs=KIND_TABS, kind=kind,
-                               regions=regions, jimoks=jimoks, f=a, sort=sort, page=page, pages=pages, args=args)
+        prefill = {"purpose": "찾아요", "kind": cond["kind"]} if cond["kind"] else None  # 빈 종류면 접수 폼에 미리 골라 둠
+        return render_template("browse.html", rows=rows, total=len(ls), counts=counts, tabs=KIND_TABS, kind=cond["kind"],
+                               inquiry_prefill=prefill,
+                               deal=cond["deal"], regions=regions, jimoks=jimoks, f=a, sort=cond["sort"], page=page,
+                               pages=pages, args=args)
 
     # ------------------------------------------------------------ 손님 화면
     @app.get("/")

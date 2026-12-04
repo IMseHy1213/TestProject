@@ -65,7 +65,7 @@ def test_admin_uploads_photo_customer_sees_it(app):
     big = re.search(r'href="(/photos/[0-9a-f]{16}/[0-9a-f]{16}\.jpg)"', html).group(1)
     guest = app.test_client()
     page = guest.get("/m/E-3001").get_data(as_text=True)
-    assert big in page and 'class="gallery"' in page
+    assert big in page and 'id="viewer-main"' in page  # 매물 상세: 큰 사진 보기
     assert guest.get(big).status_code == 200 and guest.get(big).mimetype == "image/jpeg"
     listing = guest.get("/listings").get_data(as_text=True)
     assert "/photos/" in listing  # 목록에 대표 사진
@@ -98,14 +98,31 @@ def test_area_map_only_when_enabled(app):
 def test_browse_menu_filters_and_blog(app):
     c = app.test_client()
     home = c.get("/").get_data(as_text=True)
-    assert 'class="kind-tabs"' in home and "토지 <span>" in home and "공장 임대 <span>" in home
+    tabs = re.findall(r'class="kind-tab[^"]*">([^<]+) <span>', home)
+    assert [t.strip() for t in tabs] == ["전체", "토지", "아파트", "공장/창고", "상가", "다가구/다세대", "원/투룸",
+                                         "전원(단독)주택", "목장", "기타"]
+    assert 'class="nav-browse"' not in home  # 위쪽 '매물 목록' 버튼은 뺌
     assert 'href="https://blog.naver.com/limsook520"' in home and "네이버 블로그" in home
-    assert 'href="/listings"' in home  # 위쪽 '매물 목록'
-    all_ = c.get("/listings").get_data(as_text=True)
-    factories = c.get("/listings?kind=공장임대").get_data(as_text=True)
+    listing_page = c.get("/listings").get_data(as_text=True)
+    assert [t.strip() for t in re.findall(r'class="kind-tab[^"]*">([^<]+) <span>', listing_page)] == [t.strip() for t in tabs]
     n = lambda h: int(re.search(r"<strong>(\d+)</strong>건", h).group(1))
-    assert n(all_) > n(factories) > 0 and "임대" in factories
+    all_n = n(listing_page)
+    lease = c.get("/listings?kind=공장/창고&deal=임대").get_data(as_text=True)
+    assert all_n > n(lease) > 0 and "임대" in lease
+    apt = c.get("/listings?kind=아파트").get_data(as_text=True)
+    assert "지금 등록된 아파트 매물이 없습니다." in apt and 'value="아파트" required checked' in apt  # 접수 폼에 미리 골라 둠
     cheap = c.get("/listings?kind=토지&pmax=20000&sort=price").get_data(as_text=True)
     prices = re.findall(r'class="browse-price"><span>([^<]+)</span>', cheap)
     assert prices and all("억" not in p or p.startswith("1억") for p in prices)
-    assert "010-" not in all_ and "***" in all_  # 손님 화면 규칙 (연락처·지번 없음)
+    assert "010-" not in listing_page and "***" in listing_page  # 손님 화면 규칙 (연락처·지번 없음)
+
+
+def test_detail_page_info_and_next(app):
+    c = app.test_client()
+    lst = c.get("/listings?kind=토지&sort=price").get_data(as_text=True)
+    first, second = re.findall(r'class="browse-item" href="([^"]+)"', lst)[:2]
+    page = c.get(first.replace("&amp;", "&")).get_data(as_text=True)
+    assert 'class="detail"' in page and "사진 준비 중입니다" in page  # 사진이 없으면 안내
+    assert "<dt>지목</dt>" in page and "<dt>용도지역</dt>" in page and "📞 바로 전화" in page
+    assert "다음 매물 2 / " in page and second in page  # 목록과 같은 순서로 다음 매물
+    assert "← 매물 목록" in page and "010-" not in page.split('id="inquiry"')[0]

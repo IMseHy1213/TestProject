@@ -1,6 +1,6 @@
-{#- 매물 메뉴판: 전체 | 토지 | 공장 | 공장 매매 | 공장 임대 (건수) -#}
+{#- 매물 메뉴판: 전체 | 토지 | 아파트 | 공장/창고 | 상가 | 다가구/다세대 | 원/투룸 | 전원(단독)주택 | 목장 | 기타 (건수) -#}
 <nav class="kind-tabs" aria-label="매물 종류">
   {% for k, label in tabs %}
-    <a href="{{ url_for('browse', kind=k) if k else url_for('browse') }}" class="kind-tab{% if active is defined and active == k %} on{% endif %}">{{ label }} <span>{{ counts[k] }}</span></a>
+    <a href="{{ url_for('browse', kind=k) if k else url_for('browse') }}" class="kind-tab{% if active is defined and active == k %} on{% endif %}{% if not counts.get(k) %} zero{% endif %}">{{ label }} <span>{{ counts.get(k, 0) }}</span></a>
   {% endfor %}
 </nav>
