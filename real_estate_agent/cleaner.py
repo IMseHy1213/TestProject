@@ -150,6 +150,8 @@ def deduplicate(listings: list[LandListing]) -> tuple[list[LandListing], list[Qu
             sources = sorted({x.source for x in g})
             primary.extra["duplicate_sources"] = sources
             primary.extra["duplicate_ids"] = [x.listing_id for x in g if x is not primary]
+            # 같은 매물의 다른 파일 (예: 장부 + 매물 폴더) - 매물 폴더 속 사진을 찾을 때 씀
+            primary.extra["duplicate_files"] = sorted({x.source_file for x in g if x.source_file})
             prices = {x.price_manwon for x in g}
             for dup in g:
                 if dup is primary:

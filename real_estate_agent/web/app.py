@@ -1371,7 +1371,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                     "available": statuses.get("거래가능", 0), "hold": statuses.get("보류", 0), "done": statuses.get("계약완료", 0),
                     "no_photo": sum(1 for l in agent.customer_listings() if _photos.listing_key(l) not in thumbs),
                     "today_views": week["today"], "week_views": week["views"], "week_visitors": week["visitors"],
-                    "top_source": week["top_source"]}
+                    "top_source": week["top_source"], "photo": dict(getattr(agent, "photo_status", {}) or {})}
         from ..mobile import phone_urls, qr_svg
 
         phone = {"open": app.config.get("BIND_HOST") == "0.0.0.0", "urls": [], "qr": ""}

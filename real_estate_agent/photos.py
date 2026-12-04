@@ -22,6 +22,7 @@ import hashlib
 import io
 import re
 import secrets
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -147,9 +148,10 @@ def photo_file(db_path, folder: str, file: str) -> Optional[Path]:
 # ---------------------------------------------------------------------- 매물 폴더 속 '매물 사진' 자동 가져오기
 def is_folder_photo(path: Path) -> bool:
     """'매물 사진.PNG' · '매물사진.jpg' · '현장 사진 (2).jpeg' · '매물_사진2.png' -> True. 위치도·위성사진 -> False."""
-    if path.suffix.lower() not in FOLDER_PHOTO_EXT or path.name.startswith(("~$", ".")):
+    name = unicodedata.normalize("NFC", path.name)  # 맥·압축 파일에서 온 '풀어 쓴 한글' 이름도
+    if Path(name).suffix.lower() not in FOLDER_PHOTO_EXT or name.startswith(("~$", ".")):
         return False
-    return re.sub(r"[\s_\-.()\[\]0-9]", "", path.stem) in FOLDER_PHOTO_NAMES
+    return re.sub(r"[\s_\-.()\[\]0-9]", "", Path(name).stem) in FOLDER_PHOTO_NAMES
 
 
 def folder_photo_files(folder: Path) -> list[Path]:
@@ -159,7 +161,7 @@ def folder_photo_files(folder: Path) -> list[Path]:
         return []
 
     def order(p: Path):
-        stem = re.sub(r"[\s_\-.()\[\]]", "", p.stem)
+        stem = re.sub(r"[\s_\-.()\[\]]", "", unicodedata.normalize("NFC", p.stem))
         num = re.sub(r"\D", "", stem)
         return (0 if stem.startswith("매물") else 1, int(num) if num else 0, p.name)
 
@@ -171,7 +173,7 @@ def _sig(path: Path) -> str:
     return f"{st.st_size}:{st.st_mtime_ns}"
 
 
-def sync_folder_photos(conn, db_path, wanted: dict[str, list[Path]], log=None) -> dict[str, int]:
+def sync_folder_photos(conn, db_path, wanted: dict[str, list[Path]], log=None) -> dict:
     """매물 열쇠 -> 폴더 사진 목록 에 맞춰 가져옴 (새 것·바뀐 것만 다시 저장, 없어진 것은 지움)."""
     ensure_tables(conn)
     want = {}
@@ -183,7 +185,7 @@ def sync_folder_photos(conn, db_path, wanted: dict[str, list[Path]], log=None) -
                 continue
     have = {(k, src): (pid, sig) for pid, k, src, sig in
             conn.execute("SELECT id, key, source, sig FROM listing_photos WHERE source != ''")}
-    out = {"added": 0, "removed": 0, "failed": 0}
+    out = {"added": 0, "removed": 0, "failed": 0, "errors": []}
     for (k, src), (pid, sig) in have.items():
         if want.get((k, src)) != sig:  # 폴더에서 지워졌거나 바뀜 -> 지우고(바뀐 것은 아래에서 다시 가져옴)
             delete_photo(conn, db_path, pid, allow_folder=True)
@@ -194,9 +196,41 @@ def sync_folder_photos(conn, db_path, wanted: dict[str, list[Path]], log=None) -
         try:
             add_photo(conn, db_path, k, Path(src).read_bytes(), source=src, sig=sig)
             out["added"] += 1
-        except (ValueError, OSError) as e:
+        except ImportError:  # 사진 도구(Pillow)가 아직 설치되지 않음 -> 더 해 봐야 모두 실패
+            out["failed"] += len(want)
+            out["errors"].append("사진 도구(Pillow)가 설치되어 있지 않습니다. '최신으로 바꾸기' 를 다시 실행하거나 "
+                                 "pip install -r requirements.txt 를 실행한 뒤 프로그램을 다시 켜세요.")
+            break
+        except Exception as e:  # 한 장이 깨져도 나머지는 계속
             out["failed"] += 1
+            out["errors"].append(f"{Path(src).parent.name}/{Path(src).name}: {e}")
             if log:
                 log.warning("매물 사진 가져오기 실패 %s: %s", src, e)
     out["removed"] -= sum(1 for key in have if key in want and have[key][1] != want[key])  # 바뀐 것은 '교체'
     return out
+
+
+def find_photo_folders(data_dir: Path) -> list[Path]:
+    """매물 폴더 전체에서 '매물 사진'·'현장 사진' 파일이 든 폴더 (교체 전 보관본 '_백업…' 은 뺌)."""
+    root = Path(data_dir)
+    out: set[Path] = set()
+    if not root.exists():
+        return []
+    for p in root.rglob("*"):
+        if p.is_file() and is_folder_photo(p):
+            try:
+                rel = p.relative_to(root).parts
+            except ValueError:
+                continue
+            if not any(part.startswith(("_백업", ".")) for part in rel):
+                out.add(p.parent)
+    return sorted(out)
+
+
+_PARCEL = re.compile(r"([가-힣]+(?:리|동|가))\s*(산\s*)?(\d+(?:-\d+)?)")
+
+
+def parcel_key(text: str) -> str:
+    """'진천군 이월면 미잠리 97-1 외 3필지' -> '미잠리97-1' (주소와 폴더 이름을 맞춰 볼 때)."""
+    m = _PARCEL.search(unicodedata.normalize("NFC", text or ""))
+    return f"{m.group(1)}{'산' if m.group(2) else ''}{m.group(3)}" if m else ""

@@ -4,6 +4,8 @@ import io
 import os
 import re
 
+from pathlib import Path
+
 from PIL import Image
 
 from real_estate_agent import photos
@@ -87,3 +89,79 @@ def test_folder_photos_show_on_detail(tmp_path, monkeypatch):
     assert len(now) == 1 and now[0]["file"] != old
     # 폴더 사진은 관리자 화면에서 지울 수 없음 (폴더에서 지우는 것)
     assert photos.delete_photo(conn, tmp_path / "w.db", now[0]["id"]) is False
+
+
+def _app(data, tmp_path):
+    a = create_app(Settings(data_dir=data, db_path=tmp_path / "w.db", log_dir=tmp_path / "l", llm_providers=["rule"]))
+    a.config["TESTING"] = True
+    return a
+
+
+def test_office_layout_only_site_photo(tmp_path, monkeypatch):
+    """사무실 폴더 그대로: 매물사진.PNG · 위성.PNG · 토지목록.PNG · 엑셀 -> 매물사진만."""
+    monkeypatch.setenv("REA_ADMIN_PASSWORD", "office-pass-1")
+    data = tmp_path / "매물"
+    d = data / "공장" / "매매" / "진천군" / "진천군 이월면 미잠리 97-1 외 3필지"
+    rows = parcel_list_rows()
+    rows[0][0] = "진천군 이월면 미잠리 97-1 외 3필지 물건 정보"
+    rows.insert(2, ["매물번호", "Y.260730", None, None, None])
+    write_xlsx(d / "진천군 이월면 미잠리 97-1 외 3필지.xlsx", rows)
+    for n, c in [("매물사진.PNG", (200, 50, 50)), ("위성.PNG", (0, 0, 90)), ("토지목록.PNG", (90, 90, 90)),
+                 ("위치도.png", (1, 1, 1)), ("위성 사진.jpg", (2, 2, 2))]:
+        (d / n).write_bytes(img("PNG", c))
+    app = _app(data, tmp_path)
+    agent = app.config["AGENT"]
+    key = photos.listing_key(agent.customer_listings()[0])
+    rows = photos.photos(agent.storage.conn, key)
+    assert len(rows) == 1  # 매물사진만
+    f = photos.photo_file(tmp_path / "w.db", rows[0]["folder"], rows[0]["file"])
+    assert Image.open(f).convert("RGB").getpixel((10, 10))[0] > 150  # 빨간 매물사진 (위성·토지목록 아님)
+    assert agent.photo_status["listings"] == 1 and not agent.photo_status["unmatched"]
+
+
+def test_ledger_listing_matched_by_parcel_and_nfd_name(tmp_path, monkeypatch):
+    """장부(엑셀 한 줄 = 매물 1건)에 있는 매물도, 폴더 이름의 '…리 지번' 이 주소와 같으면 그 폴더 사진을 씀."""
+    import shutil
+    import unicodedata
+
+    monkeypatch.setenv("REA_ADMIN_PASSWORD", "office-pass-1")
+    data = tmp_path / "매물"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "sample_data", data)
+    app = _app(data, tmp_path)
+    agent = app.config["AGENT"]
+    counts = {}
+    for l in agent.customer_listings():
+        counts.setdefault(photos.parcel_key(l.address), []).append(l)
+    target = next(ls[0] for k, ls in counts.items() if k and len(ls) == 1)
+    folder = data / "사진" / f"{target.address.split()[-2]} {target.address.split()[-1]} (현장)"
+    folder.mkdir(parents=True)
+    (folder / unicodedata.normalize("NFD", "현장 사진.jpg")).write_bytes(img("JPEG"))  # 풀어 쓴 한글 이름
+    (folder / "모르는곳 1-1").mkdir()
+    (data / "사진" / "청룡리 999-9").mkdir()
+    (data / "사진" / "청룡리 999-9" / "매물사진.png").write_bytes(img("PNG"))  # 맞는 매물 없음 -> 알림
+    agent.sync()
+    assert len(photos.photos(agent.storage.conn, photos.listing_key(target))) == 1
+    assert agent.photo_status["unmatched"] == ["청룡리 999-9"]
+    a = app.test_client()
+    a.post("/admin/login", data={"password": "office-pass-1",
+                                 "csrf": re.search(r'name="csrf" value="([^"]+)"', a.get("/admin").get_data(as_text=True)).group(1)})
+    assert "청룡리 999-9" in a.get("/admin").get_data(as_text=True)
+
+
+def test_missing_pillow_is_reported(tmp_path, monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def no_pil(name, *a, **k):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ImportError("no PIL")
+        return real(name, *a, **k)
+
+    (tmp_path / "매물 사진.png").write_bytes(img("PNG"))
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    monkeypatch.setattr(builtins, "__import__", no_pil)
+    r = photos.sync_folder_photos(conn, tmp_path / "w.db", {"K-1": [tmp_path / "매물 사진.png"]})
+    assert r["added"] == 0 and r["failed"] == 1 and "Pillow" in r["errors"][0]

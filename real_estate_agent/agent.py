@@ -92,6 +92,7 @@ class RealEstateAgent:
         self.hidden_listings: list[LandListing] = []  # 관리자가 목록에서 숨긴 매물
         self._originals: dict[str, LandListing] = {}  # 관리자가 고치기 전 원본 (되돌리기용)
         self.last_sync: Optional[SyncReport] = None
+        self.photo_status: dict = {}  # 매물 폴더 사진 가져오기 결과 (관리자 화면)
         self.last_sync_at: Optional[datetime] = None
 
     # ------------------------------------------------------------------ 1~2. 수집·정제
@@ -106,33 +107,64 @@ class RealEstateAgent:
         result.listings, self.hidden_listings, self._originals = apply_edits(result.listings,
                                                                              self.storage.listing_edits())
         self._enrich(result.listings)
-        self._sync_folder_photos(result.listings + self.hidden_listings)
+        photo_notes = self._sync_folder_photos(result.listings + self.hidden_listings)
         diff = self.storage.upsert_listings(result.listings)
         self._listings = result.listings
         report = SyncReport(clean=result, new=diff["new"], changed=diff["changed"], removed_ids=diff["removed_ids"],
-                            file_errors=list(self.collector.errors), files_read=len(self.collector.files_read),
+                            file_errors=list(self.collector.errors) + photo_notes, files_read=len(self.collector.files_read),
                             folder_counts=self.collector.folder_counts(result.listings))
         self._write_quality_log(report)
         self.last_sync, self.last_sync_at = report, datetime.now()
         return report
 
-    def _sync_folder_photos(self, listings: list[LandListing]) -> None:
-        """매물 폴더 속 '매물 사진'·'현장 사진' 파일 -> 손님 매물 상세 사진 (바뀐 것만 다시 저장)."""
+    def _sync_folder_photos(self, listings: list[LandListing]) -> list[str]:
+        """매물 폴더 속 '매물 사진'·'현장 사진' 파일 -> 손님 매물 상세 사진 (바뀐 것만 다시 저장).
+        어느 매물의 폴더인지: ① 매물을 읽은 엑셀이 든 매물 폴더(장부와 겹친 매물은 겹친 파일까지)
+        ② 그래도 못 찾은 사진 폴더는 폴더 이름의 '…리 지번' 이 주소와 같은 매물 (하나뿐일 때만)."""
         from . import photos
 
-        wanted: dict[str, list[Path]] = {}
+        root = Path(self.settings.data_dir)
+        folder_key: dict[str, str] = {}
         for l in listings:
-            unit = self.collector.listing_unit(Path(l.source_file)) if l.source_file else None
-            if unit is not None and unit.is_dir():  # '매물 하나 = 폴더 하나' 일 때만 (장부 파일 옆 사진은 어느 매물인지 모름)
-                files = photos.folder_photo_files(unit)
-                if files:
-                    wanted.setdefault(photos.listing_key(l), files)
+            files = [l.source_file] + list((l.extra or {}).get("duplicate_files", []))
+            for f in files:
+                unit = self.collector.listing_unit(Path(f)) if f else None
+                if unit is not None and unit.is_dir():  # 장부 파일 옆 사진은 어느 매물인지 모름
+                    folder_key.setdefault(str(unit.resolve()), photos.listing_key(l))
+        by_parcel: dict[str, list[LandListing]] = {}
+        for l in listings:
+            k = photos.parcel_key(l.address)
+            if k:
+                by_parcel.setdefault(k, []).append(l)
+        wanted: dict[str, list[Path]] = {}
+        try:
+            folders = photos.find_photo_folders(root)
+        except OSError as e:
+            return [f"매물 사진 폴더를 읽지 못했습니다: {e}"]
+        unmatched = []
+        for folder in folders:
+            key = folder_key.get(str(folder.resolve()))
+            if key is None:
+                cands = by_parcel.get(photos.parcel_key(folder.name), [])
+                key = photos.listing_key(cands[0]) if len({photos.listing_key(c) for c in cands}) == 1 else None
+            if key is None:
+                unmatched.append(folder.name)
+                continue
+            wanted.setdefault(key, [])
+            wanted[key] = (wanted[key] + photos.folder_photo_files(folder))[:photos.MAX_PER_LISTING]
+        notes = []
         try:
             r = photos.sync_folder_photos(self.storage.conn, self.settings.db_path, wanted, log)
+            self.photo_status = {"folders": len(folders), "listings": len(wanted), "unmatched": unmatched, **r}
             if r["added"] or r["removed"]:
                 log.info("매물 폴더 사진: 새로 %d장, 지움 %d장", r["added"], r["removed"])
+            notes += [f"매물 사진: {e}" for e in r["errors"][:5]]
         except Exception as e:  # 사진 때문에 매물 읽기가 멈추지 않게
             log.warning("매물 폴더 사진을 가져오지 못함: %s", e)
+            notes.append(f"매물 사진을 가져오지 못했습니다: {e}")
+        if unmatched:
+            notes.append(f"매물 사진: 어느 매물인지 찾지 못한 폴더 {len(unmatched)}곳 (예: {', '.join(unmatched[:3])})")
+        return notes
 
     def _enrich(self, listings: list[LandListing]) -> None:
         """공공데이터/GIS 로 보강 (API 키가 있을 때만)."""

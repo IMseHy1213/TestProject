@@ -15,8 +15,13 @@
   <a class="dash-card" href="#conn-title"><span>오늘 AI 사용</span><strong>{{ ai_today }}<small>{% if ai_limit %}/ {{ ai_limit }}회{% else %}회{% endif %}</small></strong>
     <em>{{ "AI 연결됨" if llm_mode == "ai" else ("AI 잠시 쉬는 중" if llm_mode == "cooling" else "AI 미연결 - 규칙 기반") }}</em></a>
   <a class="dash-card{% if dash.no_photo %} warn{% endif %}" href="{{ url_for('admin_listings') }}"><span>사진 없는 매물</span><strong>{{ dash.no_photo }}<small>건</small></strong>
-    <em>매물 수정 화면에서 사진을 올리세요</em></a>
+    <em>{% if dash.photo %}매물 폴더 사진: 폴더 {{ dash.photo.folders }}곳 · 매물 {{ dash.photo.listings }}건{% if dash.photo.failed %} · 실패 {{ dash.photo.failed }}장{% endif %}{% else %}매물 폴더에 '매물 사진' 파일을 넣거나 매물 수정 화면에서 올리세요{% endif %}</em></a>
 </section>
+{% if dash.photo and (dash.photo.errors or dash.photo.unmatched) %}
+<p class="notice warn">📷 매물 사진 확인 필요:
+  {% for e in dash.photo.errors[:3] %}{{ e }} {% endfor %}
+  {% if dash.photo.unmatched %}어느 매물인지 찾지 못한 사진 폴더 {{ dash.photo.unmatched | length }}곳 (예: {{ dash.photo.unmatched[:3] | join(", ") }}) - 폴더 이름의 지번이 매물 주소와 같은지 확인해 주세요.{% endif %}
+</p>{% endif %}
 {% if sync_error %}<p class="notice warn">{{ sync_error }}</p>{% endif %}
 
 <section class="admin-cols">
