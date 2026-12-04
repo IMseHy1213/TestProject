@@ -143,8 +143,11 @@ def run_update(yes: bool = False, branch: str = BRANCH, ask=input) -> int:
     if log:
         print("   이번에 들어온 변경:\n" + "\n".join(log.splitlines()[:15]))
     req = _git("diff", "--name-only", f"{before['commit']}..{after['commit']}", "--", "requirements.txt").stdout.strip()
-    if req:
-        print("   requirements.txt 가 바뀌었습니다 → 먼저 실행:  pip install -r requirements.txt")
+    if req:  # 새 패키지가 생겼으면 바로 설치 (따로 pip install 을 칠 필요 없음)
+        from . import deps
+
+        print("   필요한 패키지 목록이 바뀌어 확인합니다 …")
+        deps.ensure(PROJECT_ROOT / "requirements.txt")
     print("④ 켜져 있는 프로그램을 끄고(터미널에서 Ctrl+C) 다시 켜세요. 브라우저는 Ctrl+F5 로 새로고침.")
     return 0
 

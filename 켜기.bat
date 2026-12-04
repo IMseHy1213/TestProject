@@ -8,9 +8,7 @@ pause
 exit /b 1
 
 :run
-".venv\Scripts\python.exe" -c "import PIL" >nul 2>nul
-if errorlevel 1 echo 필요한 패키지(사진 도구)를 설치합니다. 잠시만 기다려 주세요 ...
-if errorlevel 1 ".venv\Scripts\python.exe" -m pip install -r requirements.txt --disable-pip-version-check -q
+rem 필요한 패키지는 main.py 가 켤 때 확인해 없으면 자동 설치합니다
 echo 토지·공장 매물 추천 프로그램을 켭니다. 잠시 뒤 브라우저가 열립니다.
 echo 이 검은 창은 닫지 말고 작게 내려 두세요. 창을 닫으면 프로그램이 꺼집니다.
 echo.
