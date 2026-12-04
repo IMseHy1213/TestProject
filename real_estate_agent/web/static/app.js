@@ -229,6 +229,16 @@ document.querySelectorAll(".share-link").forEach(function (b) {
   });
 });
 
+// 새로고침: 주소에 #inquiry 가 남아 있어도 접수 폼은 접힌 처음 화면으로 ('승산공인중개사무소' 를 누른 것처럼).
+// 방금 접수해서 결과를 보여 줄 때(서버가 펼쳐 둠)만 그 자리 그대로.
+(function () {
+  if (location.hash !== "#inquiry") return;
+  var box = document.getElementById("inquiry"), pop = box && box.closest(".inquiry-pop");
+  if (!pop || pop.classList.contains("open")) return;
+  if (history.replaceState) history.replaceState(null, "", location.pathname + location.search);
+  window.scrollTo(0, 0);
+})();
+
 // 위쪽 '📝 매물 접수' 버튼: 숨겨 둔 접수 폼(검색 결과·AI 상담 화면)을 펼치고 그리로 이동
 document.querySelectorAll('a[href="#inquiry"]:not(.no-match-btn)').forEach(function (a) {
   a.addEventListener("click", function () {

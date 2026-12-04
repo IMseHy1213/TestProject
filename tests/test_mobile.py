@@ -100,3 +100,13 @@ def test_default_start_serves_pc_and_phone_together(monkeypatch, tmp_path, argv,
     monkeypatch.setenv("REA_DB_PATH", str(tmp_path / "w.db"))
     cli.main(argv)
     assert seen["host"] == host
+
+
+def test_terminal_shows_address_but_no_qr(monkeypatch, capsys):
+    """VS Code 터미널에 큰 QR 코드를 찍지 않음 (주소 한 줄만)."""
+    import real_estate_agent.mobile as mobile
+
+    monkeypatch.setattr(mobile, "lan_addresses", lambda: ["192.168.0.12"])
+    mobile.print_phone_help(8000)
+    out = capsys.readouterr().out
+    assert "http://192.168.0.12:8000" in out and "█" not in out and "▀" not in out

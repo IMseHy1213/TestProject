@@ -606,5 +606,5 @@ table.listings td:nth-child(3) { min-width: 5.5em; }
 
 /* 매물 접수 폼 접어 두기 (검색 결과·AI 상담): '📝 매물 접수'·'▶' 를 누르면 펼침 */
 .inquiry-pop { display: none; }
-.inquiry-pop.open, .inquiry-pop:has(#inquiry:target) { display: block; }
+.inquiry-pop.open { display: block; }  /* 버튼을 눌렀을 때·접수 결과가 있을 때만 (주소의 #inquiry 로는 열지 않음) */
 .card.empty .inquiry { margin: 16px 0 12px; }
