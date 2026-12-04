@@ -132,16 +132,18 @@
 <section class="panel" id="photos">
   <h2>📷 매물 사진 <small class="muted">({{ pics | length }}장)</small></h2>
   <p class="meta small-note">손님 매물 상세·목록·추천 카드에 보입니다. 사진 속 위치 정보(GPS)는 지우고 저장합니다.
-    첫 사진이 대표 사진입니다. JPG·PNG·WEBP, 한 장 15MB 까지.</p>
+    첫 사진이 대표 사진입니다. JPG·PNG·WEBP, 한 장 15MB 까지.<br>
+    매물 폴더 안의 <b>매물 사진</b>·<b>현장 사진</b> 파일(PNG·JPG)은 자동으로 들어옵니다 (위치도·위성사진은 넣지 않음).</p>
   {% if pics %}
   <ul class="photo-admin">
     {% for p in pics %}
     <li><a href="{{ p.big }}" target="_blank" rel="noopener"><img src="{{ p.small }}" alt="사진 {{ loop.index }}"></a>
+      {% if p.from_folder %}<span class="meta small-note">📂 매물 폴더 사진</span>{% else %}
       <form method="post" action="{{ url_for('admin_listing_photos') }}">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ listing_id }}">
         <input type="hidden" name="op" value="delete"><input type="hidden" name="photo" value="{{ p.id }}">
         <button class="btn small" data-confirm="이 사진을 지울까요?">🗑 지우기</button>
-      </form></li>
+      </form>{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}

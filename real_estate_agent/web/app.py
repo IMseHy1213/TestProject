@@ -549,7 +549,8 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     from .. import photos as _photos
 
     def photo_urls(key: str, files: list) -> list[dict]:
-        return [{"id": p["id"], "big": url_for("listing_photo", folder=p["folder"], file=p["file"]),
+        return [{"id": p["id"], "from_folder": p.get("from_folder", False),
+             "big": url_for("listing_photo", folder=p["folder"], file=p["file"]),
                  "small": url_for("listing_photo", folder=p["folder"], file="t_" + p["file"])} for p in files]
 
     @app.get("/photos/<folder>/<file>")
@@ -1656,8 +1657,10 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         with lock:
             if op == "delete":
                 try:
-                    _photos.delete_photo(agent.storage.conn, settings.db_path, int(request.form.get("photo", "0")))
-                    msgs.append("사진을 지웠습니다.")
+                    if _photos.delete_photo(agent.storage.conn, settings.db_path, int(request.form.get("photo", "0"))):
+                        msgs.append("사진을 지웠습니다.")
+                    else:
+                        msgs.append("매물 폴더에서 가져온 사진은 매물 폴더에서 그 파일을 지우거나 바꾸세요 (다음에 매물을 읽을 때 반영).")
                 except ValueError:
                     pass
             else:

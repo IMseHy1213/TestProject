@@ -106,6 +106,7 @@ class RealEstateAgent:
         result.listings, self.hidden_listings, self._originals = apply_edits(result.listings,
                                                                              self.storage.listing_edits())
         self._enrich(result.listings)
+        self._sync_folder_photos(result.listings + self.hidden_listings)
         diff = self.storage.upsert_listings(result.listings)
         self._listings = result.listings
         report = SyncReport(clean=result, new=diff["new"], changed=diff["changed"], removed_ids=diff["removed_ids"],
@@ -114,6 +115,24 @@ class RealEstateAgent:
         self._write_quality_log(report)
         self.last_sync, self.last_sync_at = report, datetime.now()
         return report
+
+    def _sync_folder_photos(self, listings: list[LandListing]) -> None:
+        """매물 폴더 속 '매물 사진'·'현장 사진' 파일 -> 손님 매물 상세 사진 (바뀐 것만 다시 저장)."""
+        from . import photos
+
+        wanted: dict[str, list[Path]] = {}
+        for l in listings:
+            unit = self.collector.listing_unit(Path(l.source_file)) if l.source_file else None
+            if unit is not None and unit.is_dir():  # '매물 하나 = 폴더 하나' 일 때만 (장부 파일 옆 사진은 어느 매물인지 모름)
+                files = photos.folder_photo_files(unit)
+                if files:
+                    wanted.setdefault(photos.listing_key(l), files)
+        try:
+            r = photos.sync_folder_photos(self.storage.conn, self.settings.db_path, wanted, log)
+            if r["added"] or r["removed"]:
+                log.info("매물 폴더 사진: 새로 %d장, 지움 %d장", r["added"], r["removed"])
+        except Exception as e:  # 사진 때문에 매물 읽기가 멈추지 않게
+            log.warning("매물 폴더 사진을 가져오지 못함: %s", e)
 
     def _enrich(self, listings: list[LandListing]) -> None:
         """공공데이터/GIS 로 보강 (API 키가 있을 때만)."""

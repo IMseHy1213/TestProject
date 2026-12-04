@@ -7,6 +7,13 @@
 - 그림 파일인지 내용으로 확인 (JPEG·PNG·WEBP 만, 장당 15MB, 매물당 20장까지)
 - 파일은 data/listing_photos/ (GitHub 에 올라가지 않음), 매물 열쇠 = 손님에게 보이는 매물번호
 
+매물 폴더 속 사진 (자동)
+- '매물 하나 = 폴더 하나' 인 매물 폴더 안의 '매물 사진' · '매물사진' · '현장 사진' · '현장사진'
+  (.png/.jpg/.jpeg, 대소문자 무관, '매물 사진 (2)' · '매물사진2' 처럼 번호가 붙어도 됨)을
+  매물을 읽을 때 자동으로 가져와 손님 매물 상세 사진으로 보임 (위와 똑같이 위치 정보를 지운 사본)
+- 폴더의 사진을 바꾸거나 지우면 다음에 매물을 읽을 때 따라 바뀜. 원본 파일은 건드리지 않음
+- '위치도' · '위성사진' 은 정확한 위치가 드러나므로 가져오지 않음 (사무실 보안)
+
 """
 
 from __future__ import annotations
@@ -32,10 +39,19 @@ CREATE TABLE IF NOT EXISTS listing_photos (
 );
 CREATE INDEX IF NOT EXISTS idx_listing_photos_key ON listing_photos(key);
 """
+FOLDER_PHOTO_NAMES = ("매물사진", "현장사진")  # 이 순서로 앞에 보임
+FOLDER_PHOTO_EXT = {".png", ".jpg", ".jpeg"}
+# 폴더 사진(source 있음)을 먼저, 그다음 관리자가 올린 사진
+_ORDER = "ORDER BY CASE WHEN source != '' THEN 0 ELSE 1 END, id"
 
 
 def ensure_tables(conn) -> None:
     conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(listing_photos)")}
+    if "source" not in cols:  # 매물 폴더에서 가져온 사진: 원본 경로 + 바뀜 확인용 서명
+        conn.execute("ALTER TABLE listing_photos ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+        conn.execute("ALTER TABLE listing_photos ADD COLUMN sig TEXT NOT NULL DEFAULT ''")
+        conn.commit()
 
 
 def listing_key(listing) -> str:
@@ -52,7 +68,7 @@ def _folder(key: str) -> str:
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
 
 
-def add_photo(conn, db_path, key: str, data: bytes) -> str:
+def add_photo(conn, db_path, key: str, data: bytes, source: str = "", sig: str = "") -> str:
     """사진 한 장 저장 -> 파일 이름. 그림이 아니거나 너무 크면 ValueError."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -61,7 +77,8 @@ def add_photo(conn, db_path, key: str, data: bytes) -> str:
     if len(data) > MAX_BYTES:
         raise ValueError("사진이 너무 큽니다 (한 장 15MB 까지).")
     ensure_tables(conn)
-    if conn.execute("SELECT COUNT(*) FROM listing_photos WHERE key=?", (key,)).fetchone()[0] >= MAX_PER_LISTING:
+    if conn.execute("SELECT COUNT(*) FROM listing_photos WHERE key=? AND (source='') = ?",
+                    (key, not source)).fetchone()[0] >= MAX_PER_LISTING:
         raise ValueError(f"매물 하나에 사진은 {MAX_PER_LISTING}장까지입니다.")
     try:
         img = Image.open(io.BytesIO(data))
@@ -81,31 +98,32 @@ def add_photo(conn, db_path, key: str, data: bytes) -> str:
     small = img.copy()
     small.thumbnail((SMALL, SMALL))
     small.save(folder / ("t_" + name), "JPEG", quality=80, optimize=True)
-    conn.execute("INSERT INTO listing_photos (key, file, created) VALUES (?,?,?)",
-                 (key, name, datetime.now().isoformat(timespec="seconds")))
+    conn.execute("INSERT INTO listing_photos (key, file, created, source, sig) VALUES (?,?,?,?,?)",
+                 (key, name, datetime.now().isoformat(timespec="seconds"), source, sig))
     conn.commit()
     return name
 
 
 def photos(conn, key: str) -> list[dict]:
     ensure_tables(conn)
-    rows = conn.execute("SELECT id, file FROM listing_photos WHERE key=? ORDER BY id", (key,)).fetchall()
-    return [{"id": r[0], "file": r[1], "folder": _folder(key)} for r in rows]
+    rows = conn.execute(f"SELECT id, file, source FROM listing_photos WHERE key=? {_ORDER}", (key,)).fetchall()
+    return [{"id": r[0], "file": r[1], "folder": _folder(key), "from_folder": bool(r[2])} for r in rows]
 
 
 def first_photos(conn) -> dict[str, dict]:
     """매물 열쇠 -> 대표(첫) 사진 (목록·카드용)."""
     ensure_tables(conn)
     out: dict[str, dict] = {}
-    for key, pid, file in conn.execute("SELECT key, id, file FROM listing_photos ORDER BY id"):
+    for key, pid, file in conn.execute(f"SELECT key, id, file FROM listing_photos {_ORDER}"):
         out.setdefault(key, {"id": pid, "file": file, "folder": _folder(key)})
     return out
 
 
-def delete_photo(conn, db_path, photo_id: int) -> bool:
+def delete_photo(conn, db_path, photo_id: int, allow_folder: bool = False) -> bool:
+    """관리자가 올린 사진 지우기. 매물 폴더에서 가져온 사진은 폴더에서 지워야 함 (False)."""
     ensure_tables(conn)
-    row = conn.execute("SELECT key, file FROM listing_photos WHERE id=?", (photo_id,)).fetchone()
-    if not row:
+    row = conn.execute("SELECT key, file, source FROM listing_photos WHERE id=?", (photo_id,)).fetchone()
+    if not row or (row[2] and not allow_folder):
         return False
     folder = photo_dir(db_path) / _folder(row[0])
     for name in (row[1], "t_" + row[1]):
@@ -124,3 +142,61 @@ def photo_file(db_path, folder: str, file: str) -> Optional[Path]:
         return None
     p = photo_dir(db_path) / folder / file
     return p if p.is_file() else None
+
+
+# ---------------------------------------------------------------------- 매물 폴더 속 '매물 사진' 자동 가져오기
+def is_folder_photo(path: Path) -> bool:
+    """'매물 사진.PNG' · '매물사진.jpg' · '현장 사진 (2).jpeg' · '매물_사진2.png' -> True. 위치도·위성사진 -> False."""
+    if path.suffix.lower() not in FOLDER_PHOTO_EXT or path.name.startswith(("~$", ".")):
+        return False
+    return re.sub(r"[\s_\-.()\[\]0-9]", "", path.stem) in FOLDER_PHOTO_NAMES
+
+
+def folder_photo_files(folder: Path) -> list[Path]:
+    try:
+        files = [p for p in folder.iterdir() if p.is_file() and is_folder_photo(p)]
+    except OSError:
+        return []
+
+    def order(p: Path):
+        stem = re.sub(r"[\s_\-.()\[\]]", "", p.stem)
+        num = re.sub(r"\D", "", stem)
+        return (0 if stem.startswith("매물") else 1, int(num) if num else 0, p.name)
+
+    return sorted(files, key=order)[:MAX_PER_LISTING]
+
+
+def _sig(path: Path) -> str:
+    st = path.stat()
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
+def sync_folder_photos(conn, db_path, wanted: dict[str, list[Path]], log=None) -> dict[str, int]:
+    """매물 열쇠 -> 폴더 사진 목록 에 맞춰 가져옴 (새 것·바뀐 것만 다시 저장, 없어진 것은 지움)."""
+    ensure_tables(conn)
+    want = {}
+    for key, paths in wanted.items():
+        for p in paths:
+            try:
+                want[(key, str(p))] = _sig(p)
+            except OSError:
+                continue
+    have = {(k, src): (pid, sig) for pid, k, src, sig in
+            conn.execute("SELECT id, key, source, sig FROM listing_photos WHERE source != ''")}
+    out = {"added": 0, "removed": 0, "failed": 0}
+    for (k, src), (pid, sig) in have.items():
+        if want.get((k, src)) != sig:  # 폴더에서 지워졌거나 바뀜 -> 지우고(바뀐 것은 아래에서 다시 가져옴)
+            delete_photo(conn, db_path, pid, allow_folder=True)
+            out["removed"] += 1
+    for (k, src), sig in want.items():
+        if have.get((k, src), (0, None))[1] == sig:
+            continue
+        try:
+            add_photo(conn, db_path, k, Path(src).read_bytes(), source=src, sig=sig)
+            out["added"] += 1
+        except (ValueError, OSError) as e:
+            out["failed"] += 1
+            if log:
+                log.warning("매물 사진 가져오기 실패 %s: %s", src, e)
+    out["removed"] -= sum(1 for key in have if key in want and have[key][1] != want[key])  # 바뀐 것은 '교체'
+    return out
