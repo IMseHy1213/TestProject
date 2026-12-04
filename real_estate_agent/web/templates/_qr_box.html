@@ -7,7 +7,7 @@
     <p class="qr-title">{{ qr_title }}</p>
     {% for line in qr_lines %}<p class="qr-line">{{ line }}</p>{% endfor %}
     {% if q %}<p class="qr-pc-note meta small-note">휴대폰이 이 PC 와 같은 와이파이에 있어야 열립니다.</p>{% endif %}
-    <button type="button" class="btn share-link" data-share-url="{{ q.url if q else (request.host_url.rstrip('/') ~ qr_path) }}"
+    <button type="button" class="btn share-link" data-share-url="{{ q.share if q else (request.host_url.rstrip('/') ~ qr_path ~ ('&' if '?' in qr_path else '?') ~ 'src=share') }}"
             data-share-title="{{ qr_title }}">🔗 링크 공유하기</button>
     <span class="share-done meta small-note" hidden>링크를 복사했습니다. 카톡·문자에 붙여넣으세요.</span>
   </div>

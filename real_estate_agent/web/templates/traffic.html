@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}유입 현황{% endblock %}
+{% block content %}
+{#- 유입 현황: 손님이 어디서 들어와 무엇을 봤는지 (IP 는 저장하지 않음) -#}
+<div class="page-head">
+  <h1>유입 현황 <small class="muted">최근 {{ days }}일</small></h1>
+  <nav class="row">
+    {% for d in [7, 30, 90] %}<a class="btn small{% if d == days %} primary{% endif %}" href="{{ url_for('admin_traffic', days=d) }}">최근 {{ d }}일</a>{% endfor %}
+  </nav>
+</div>
+<p class="meta">손님 화면(첫 화면·매물 목록·매물 상세·추천 결과·AI 상담)을 연 횟수입니다. 관리자·검색 로봇은 세지 않고, IP 주소는 저장하지 않습니다.
+  다음에 어디에 홍보할지 정할 때 참고하세요.</p>
+
+<section class="dash-cards">
+  <div class="dash-card"><span>조회</span><strong>{{ rep.views }}<small>회</small></strong>
+    <em>{% if rep.change is not none %}이전 {{ days }}일 {{ rep.prev_views }}회 · {{ "%+d"|format(rep.change) }}%{% else %}이전 기간 기록 없음{% endif %}</em></div>
+  <div class="dash-card"><span>방문자</span><strong>{{ rep.visitors }}<small>명</small></strong><em>하루 단위로 같은 브라우저는 1명</em></div>
+  <div class="dash-card"><span>오늘 조회</span><strong>{{ rep.today }}<small>회</small></strong><em>{{ rep.end }}</em></div>
+  <div class="dash-card"><span>가장 많은 유입</span><strong class="small-strong">{{ rep.top_source or "-" }}</strong>
+    <em>{% for k, v in rep.devices.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</em></div>
+</section>
+
+<div class="admin-cols traffic-cols">
+  <div class="admin-col">
+    <section class="panel">
+      <h2>유입 경로</h2>
+      {% if rep.sources %}
+      <ul class="bar-list">
+        {% for s in rep.sources %}
+        <li><span class="bar-name">{{ s.name }}</span><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="8" class="bar-bg"/><rect width="{{ s.pct }}" height="8"/></svg><span class="bar-num">{{ s.count }} · {{ s.pct }}%</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="meta">아직 기록이 없습니다.</p>{% endif %}
+      <p class="meta small-note">'직접' = 주소 입력·즐겨찾기·카톡 앱 안 링크처럼 출처가 안 남는 경우. 블로그 글의 링크 끝에 <code>?src=blog</code> 를 붙이면 '네이버 블로그' 로 정확히 셉니다.</p>
+    </section>
+    <section class="panel">
+      <h2>화면별 조회</h2>
+      <ul class="bar-list">
+        {% for p in rep.pages %}<li><span class="bar-name">{{ p.name }}</span><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="8" class="bar-bg"/><rect width="{{ (p.count / rep.views * 100) | round | int if rep.views else 0 }}" height="8"/></svg><span class="bar-num">{{ p.count }}</span></li>{% endfor %}
+      </ul>
+    </section>
+  </div>
+  <div class="admin-col">
+    <section class="panel">
+      <h2>날짜별 조회</h2>
+      {% set w = 600 %}{% set h = 150 %}{% set n = rep.daily | length %}{% set bw = w / n %}
+      <svg class="day-chart" viewBox="0 0 {{ w }} {{ h + 22 }}" role="img" aria-label="날짜별 조회 막대그래프">
+        {% for day, c in rep.daily %}
+          {% set bh = (c / rep.max_daily * h) if c else 0 %}
+          <rect x="{{ (loop.index0 * bw + bw * 0.15) | round(1) }}" y="{{ (h - bh) | round(1) }}" width="{{ (bw * 0.7) | round(1) }}" height="{{ bh | round(1) }}" rx="2"><title>{{ day }}: {{ c }}회</title></rect>
+        {% endfor %}
+        <text x="0" y="{{ h + 16 }}">{{ rep.daily[0][0][5:] }}</text>
+        <text x="{{ w }}" y="{{ h + 16 }}" text-anchor="end">{{ rep.daily[-1][0][5:] }}</text>
+      </svg>
+      <p class="meta small-note">막대에 마우스를 올리면 그날 조회 수가 나옵니다. 하루에 같은 사람이 같은 매물을 여러 번 봐도 그만큼 셉니다.</p>
+    </section>
+  </div>
+</div>
+
+<section class="panel">
+  <h2>많이 본 매물</h2>
+  {% if rep.listings %}
+  <div class="table-wrap">
+  <table class="listings">
+    <thead><tr><th>매물번호</th><th>종류</th><th>소재지</th><th class="num">조회</th><th class="num">방문자</th><th>주 유입</th></tr></thead>
+    <tbody>
+      {% for r in rep.listings %}
+      <tr><td>{% if r.id %}<a href="{{ url_for('admin_listing_edit', id=r.id) }}"><code>{{ r.no }}</code></a>{% else %}<code>{{ r.no }}</code>{% endif %}</td>
+        <td>{{ r.kind }}</td><td>{{ r.where }}</td><td class="num">{{ r.views }}</td><td class="num">{{ r.visitors }}</td><td>{{ r.source or "-" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="meta">아직 매물 상세·추천 결과를 본 기록이 없습니다.</p>{% endif %}
+</section>
+{% endblock %}

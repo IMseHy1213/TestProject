@@ -40,7 +40,10 @@ EXPLAIN_SYSTEM = """당신은 토지 전문 공인중개사의 상담 보조 AI 
 손님 조건과 추천 매물 정보를 보고, 손님에게 보여줄 2~4문장의 친절한 한국어 추천 설명을 쓰세요.
 - 조건과 맞는 점을 먼저, 확인이 필요한 점(전용허가, 맹지, 예산 초과 등)을 솔직하게 덧붙이세요.
 - 주어진 정보에 없는 사실(개발 호재, 시세 등)을 지어내지 마세요.
-- 소유자 연락처 같은 개인정보는 쓰지 마세요."""
+- 소유자 연락처 같은 개인정보는 쓰지 마세요.
+- '학습한_내용' 이 주어지면 (이 손님이 앞서 보인 반응, 반응에서 배운 취향, 사무실 손님들이 중요하게 본 것)
+  이 매물이 그 취향과 어떻게 맞거나 다른지 한 문장으로 이어 주세요 (예: "앞서 '너무 비싸요' 라고 하셔서 …").
+  학습한 내용에 없는 취향을 지어내지 마세요."""
 
 
 @dataclass
@@ -416,8 +419,9 @@ class RealEstateAgent:
         return "reject"
 
     def explain(self, req: CustomerRequirement, s: ScoredListing, use_llm: bool = True,
-                public: bool = False) -> str:
-        """추천 설명. public=True 면 손님용으로 지번을 가림."""
+                public: bool = False, learned: Optional[dict] = None) -> str:
+        """추천 설명. public=True 면 손님용으로 지번을 가림.
+        learned: 이 손님의 반응·배운 취향·사무실 학습 (AI 가 설명에 이어 씀 - 반응할수록 설명이 손님에게 맞춰짐)."""
         address = mask_address(s.listing.address) if public else s.listing.address
         if use_llm and self.llm.available:
             l = s.listing
@@ -428,10 +432,13 @@ class RealEstateAgent:
                 "도로": l.road_access, "특이사항": l.description, "점수": s.score,
                 "장점": s.reasons, "확인필요": s.penalties,
             }
+            extra = ""
+            if learned and any(learned.values()):
+                extra = "\n\n학습한_내용:\n" + json.dumps({k: v for k, v in learned.items() if v}, ensure_ascii=False)
             try:
                 return self.llm.complete(
                     EXPLAIN_SYSTEM,
-                    f"손님 조건: {req.describe()}\n원문: {req.raw_text}\n\n매물:\n{json.dumps(info, ensure_ascii=False)}",
+                    f"손님 조건: {req.describe()}\n원문: {req.raw_text}\n\n매물:\n{json.dumps(info, ensure_ascii=False)}{extra}",
                     max_tokens=600, optional=True,
                 ).strip()
             except LLMUnavailable as e:

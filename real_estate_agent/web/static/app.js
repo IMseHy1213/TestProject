@@ -14,7 +14,16 @@ if (explain) {
   fetch(explain.getAttribute("data-url"), { credentials: "same-origin" })
     .then(function (r) { return r.ok ? r.json() : { text: "" }; })
     .then(function (d) {
-      if (d.text) { explain.textContent = "💬 " + d.text; }
+      if (d.text) {
+        explain.textContent = "💬 " + d.text;
+        if (d.learned) {  // 손님 반응을 배워 설명에 반영했음을 표시
+          var tag = document.createElement("small");
+          tag.className = "learned-tag";
+          tag.textContent = "🧠 앞서 남기신 반응 " + d.learned + "번을 배워 설명했습니다";
+          explain.appendChild(document.createElement("br"));
+          explain.appendChild(tag);
+        }
+      }
       else { explain.remove(); }
     })
     .catch(function () { explain.remove(); });

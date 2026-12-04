@@ -1,0 +1,18 @@
+{#- 관리자 왼쪽 메뉴 (휴대폰에서는 위쪽 가로 메뉴) -#}
+{% set ep = request.endpoint %}
+<nav class="admin-nav" aria-label="관리자 메뉴">
+  <p class="admin-nav-title">관리</p>
+  <a href="{{ url_for('admin') }}" class="{{ 'on' if ep == 'admin' }}">📊 대시보드</a>
+  <a href="{{ url_for('admin_listings') }}" class="{{ 'on' if ep in ('admin_listings', 'admin_listing_edit') }}">🏷 매물 관리</a>
+  <a href="{{ url_for('admin_listing_new') }}" class="{{ 'on' if ep == 'admin_listing_new' }}">＋ 새 매물</a>
+  <a href="{{ url_for('admin_inquiries') }}" class="{{ 'on' if ep == 'admin_inquiries' }}">📝 매물 접수{% if admin_nav_open %} <b class="nav-count">{{ admin_nav_open }}</b>{% endif %}</a>
+  <a href="{{ url_for('admin_traffic') }}" class="{{ 'on' if ep == 'admin_traffic' }}">📈 유입 현황</a>
+  <p class="admin-nav-title">AI · 운영</p>
+  <a href="{{ url_for('admin_observe') }}" class="{{ 'on' if ep in ('admin_observe', 'admin_trace') }}">🔍 AI 상담 관측</a>
+  <a href="{{ url_for('admin_online') }}" class="{{ 'on' if ep == 'admin_online' }}">🎯 학습·평가</a>
+  <a href="{{ url_for('admin_organize_folders') }}" class="{{ 'on' if ep == 'admin_organize_folders' }}">📂 매물 폴더 정리</a>
+  <p class="admin-nav-title">손님 화면</p>
+  <a href="{{ url_for('index') }}">🏠 첫 화면</a>
+  <a href="{{ url_for('browse') }}">📋 매물 목록</a>
+  <a href="{{ url_for('agent_page') }}">🤖 AI 상담</a>
+</nav>

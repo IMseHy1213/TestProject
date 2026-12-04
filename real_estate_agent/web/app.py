@@ -250,6 +250,21 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                    retry_url=url_for("index"), retry_label="처음 화면으로"), 403
 
     @app.context_processor
+    def inject_admin_layout():
+        """관리자 화면(로그인한 뒤)은 왼쪽 메뉴가 있는 대시보드 모양."""
+        if not (request.path.startswith("/admin") and is_admin()):
+            return {"admin_layout": False}
+        from .. import inquiries as _inq
+
+        try:
+            with lock:
+                _inq.ensure_table(agent.storage.conn)
+                n = agent.storage.conn.execute("SELECT COUNT(*) FROM inquiries WHERE handled=0").fetchone()[0]
+        except Exception:  # noqa: BLE001
+            n = 0
+        return {"admin_layout": True, "admin_nav_open": n}
+
+    @app.context_processor
     def inject_network():
         from ..office_profile import load as load_profile
 
@@ -299,6 +314,24 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         if vid:
             resp.set_cookie(VISITOR_COOKIE, vid, max_age=VISITOR_DAYS * 86400, httponly=True, samesite="Lax",
                             secure=bool(app.config["SESSION_COOKIE_SECURE"] or request.is_secure))
+        return resp
+
+    @app.after_request
+    def track_visit(resp):
+        """유입 현황: 손님 화면 조회 기록 (관리자·로봇·실패한 요청은 빼고, IP 는 저장하지 않음)."""
+        from .. import traffic
+
+        if (request.method != "GET" or resp.status_code != 200 or request.endpoint not in traffic.PAGES
+                or is_admin() or request.headers.get("Purpose") == "prefetch"):
+            return resp
+        listing = (request.view_args or {}).get("no", "") if request.endpoint == "phone_listing" else getattr(g, "viewed_listing", "")
+        try:
+            with lock:
+                traffic.record(agent.storage.conn, request.endpoint, listing, request.referrer or "",
+                               request.args.get("src", ""), request.host, visitor_owner(), app.config["SECRET_KEY"],
+                               request.headers.get("User-Agent", ""))
+        except Exception as e:  # noqa: BLE001 - 기록 실패로 손님 화면이 멈추지 않게
+            log.info("유입 기록 실패: %s", e)
         return resp
 
     @app.after_request
@@ -399,14 +432,15 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         base = phone_base()
         if not base:
             return None
-        url = base + path
+        tag = "&" if "?" in path else "?"
+        url, shared = base + path + tag + "src=qr", base + path + tag + "src=share"  # 유입 현황에서 QR·링크 공유를 구분
         if url not in _qr_cache:
             from ..mobile import qr_svg
 
             if len(_qr_cache) > 300:
                 _qr_cache.clear()
             _qr_cache[url] = qr_svg(url)
-        return {"url": url, "svg": _qr_cache[url]}
+        return {"url": url, "svg": _qr_cache[url], "share": shared}
 
     @app.context_processor
     def inject_share():
@@ -691,6 +725,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         admin = is_admin()
         with lock:
             top = sess.current()
+            g.viewed_listing = public_office_no(top.listing.office_no) if top else ""  # 유입 현황: 많이 본 매물
             others = [listing_view(s, admin) for s in sess.top(6)[1:]]
             learning = list(sess.last_learning)
             ai_changes = list(sess.ai_changes)
@@ -759,18 +794,36 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         with lock:
             top = sess.current()
             cache = sess.__dict__.setdefault("explain_cache", {})
-            key = (top.listing.listing_id, public, sess.req.raw_text) if top else None
+            learned = learned_for(sess)
+            n = len(learned["이번_손님_반응"])
+            key = (top.listing.listing_id, public, sess.req.raw_text, n) if top else None  # 반응할수록 새로 설명
             cached = cache.get(key) if key else None
         if top is None:
             return jsonify(text="")
         if cached:  # '이전'으로 돌아오거나 새로고침해도 GPT 를 다시 부르지 않음
-            return jsonify(text=cached[0], source=cached[1])
-        text = agent.explain(sess.req, top, public=public)  # LLM 은 잠금 밖에서
+            return jsonify(text=cached[0], source=cached[1], learned=n)
+        text = agent.explain(sess.req, top, public=public, learned=learned)  # LLM 은 잠금 밖에서
         source = agent.llm.last_used
         if source != "rule":
             with lock:
                 cache[key] = (text, source)
-        return jsonify(text=text, source=source)
+        return jsonify(text=text, source=source, learned=n)
+
+    def learned_for(sess) -> dict:
+        """한 건씩 보기 설명에 넣을 학습 내용 (개인정보 없이: 반응 종류·이유·배운 취향 요약)."""
+        from ..ai_learning import describe_event
+
+        reactions = [describe_event(e) for e in sess.events[-6:]]
+        pref = getattr(sess.opt, "pref", None)
+        taste = getattr(pref, "ai_summary", "") or (pref.describe() if pref is not None and sess.events else "")
+        office = ""
+        try:
+            office = (agent.office_model.describe() or "")[:300]
+            if re.search(r"피드백 0건", office):
+                office = ""  # 아직 배운 것이 없으면 기본 중요도일 뿐이라 넣지 않음
+        except Exception:  # noqa: BLE001
+            office = ""
+        return {"이번_손님_반응": reactions, "배운_취향": (taste or "")[:300], "사무실_손님들이_중요하게_본_것": office}
 
     # ------------------------------------------------------------ AI 상담 (Tool-use Agent)
     AGENT_EXAMPLES = ["음성군에 창고 지을 수 있는 땅 중 싼 거 2개 비교해줘", "양평 전원주택 부지 3억 이하 추천해줘",
@@ -1226,13 +1279,26 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             inquiry_total = agent.storage.conn.execute("SELECT COUNT(*) FROM inquiries").fetchone()[0]
             inquiry_rows = [dict(r) for r in agent.storage.conn.execute(  # 관리자 첫 화면: 최근 접수 3건만
                 "SELECT * FROM inquiries ORDER BY id DESC LIMIT 3")]
+        from .. import traffic
+
+        with lock:  # 대시보드 맨 위 요약 카드
+            ls = agent.listings()
+            statuses = Counter(l.status for l in ls)
+            thumbs = _photos.first_photos(agent.storage.conn)
+            week = traffic.report(agent.storage.conn, 7)
+            dash = {"total": len(ls), "customer": len(agent.customer_listings()),
+                    "land": sum(l.property_type == "토지" for l in ls), "factory": sum(l.property_type == "공장" for l in ls),
+                    "available": statuses.get("거래가능", 0), "hold": statuses.get("보류", 0), "done": statuses.get("계약완료", 0),
+                    "no_photo": sum(1 for l in agent.customer_listings() if _photos.listing_key(l) not in thumbs),
+                    "today_views": week["today"], "week_views": week["views"], "week_visitors": week["visitors"],
+                    "top_source": week["top_source"]}
         from ..mobile import phone_urls, qr_svg
 
         phone = {"open": app.config.get("BIND_HOST") == "0.0.0.0", "urls": [], "qr": ""}
         if phone["open"]:
             phone["urls"] = phone_urls(app.config.get("BIND_PORT", 8000))
             phone["qr"] = qr_svg(phone["urls"][0]) if phone["urls"] else ""
-        return render_template("admin.html", data=data, data_dir=str(settings.data_dir), realtime=realtime_view(),
+        return render_template("admin.html", data=data, dash=dash, data_dir=str(settings.data_dir), realtime=realtime_view(),
                                layout_moves=layout_moves, phone=phone,
                                code_version=app.config.get("VERSION") or __import__(
                                    "real_estate_agent.updater", fromlist=["version_text"]).version_text(), inquiry_open=inquiry_open,
@@ -1247,6 +1313,24 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                ai_limit=getattr(agent.llm, "daily_limit", 0),
                                started_at=app.config["STARTED_AT"].strftime("%m-%d %H:%M"),
                                conn_check=session.pop("conn_check", None))
+
+    @app.get("/admin/traffic")
+    def admin_traffic():
+        """유입 현황: 기간별 조회·방문자·유입 경로·날짜별 조회·많이 본 매물."""
+        from .. import traffic
+
+        if not is_admin():
+            return login_page()
+        days = request.args.get("days", "30")
+        days = int(days) if days in {"7", "30", "90"} else 30
+        with lock:
+            rep = traffic.report(agent.storage.conn, days)
+            by_no = {public_office_no(l.office_no): l for l in agent.listings() if l.office_no}
+        for r in rep["listings"]:
+            l = by_no.get(r["no"])
+            r.update(id=l.listing_id if l else "", kind=(l.kind_label if l and l.property_type != "토지" else "토지") if l else "",
+                     where=l.address if l else "(지금 없는 매물)")
+        return render_template("traffic.html", rep=rep, days=days)
 
     @app.post("/admin/connection-check")
     def admin_connection_check():

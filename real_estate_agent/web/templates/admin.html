@@ -1,8 +1,22 @@
 {% extends "base.html" %}
 {% block title %}관리자{% endblock %}
 {% block content %}
-<h1>관리자</h1>
+<h1>대시보드</h1>
 {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+<section class="dash-cards" aria-label="한눈에 보기">
+  <a class="dash-card" href="{{ url_for('admin_listings') }}"><span>전체 매물</span><strong>{{ dash.total }}<small>건</small></strong>
+    <em>토지 {{ dash.land }} · 공장 {{ dash.factory }} · 손님 화면 {{ dash.customer }}</em></a>
+  <a class="dash-card" href="{{ url_for('admin_listings') }}"><span>거래 상태</span><strong>{{ dash.available }}<small>거래가능</small></strong>
+    <em>보류 {{ dash.hold }} · 계약완료 {{ dash.done }}</em></a>
+  <a class="dash-card{% if inquiry_open %} warn{% endif %}" href="{{ url_for('admin_inquiries') }}"><span>새 매물 접수</span><strong>{{ inquiry_open }}<small>건</small></strong>
+    <em>전체 {{ inquiry_total }}건</em></a>
+  <a class="dash-card" href="{{ url_for('admin_traffic', days=7) }}"><span>오늘 조회</span><strong>{{ dash.today_views }}<small>회</small></strong>
+    <em>7일 {{ dash.week_views }}회 · 방문자 {{ dash.week_visitors }}명{% if dash.top_source %} · 주 유입 {{ dash.top_source }}{% endif %}</em></a>
+  <a class="dash-card" href="#conn-title"><span>오늘 AI 사용</span><strong>{{ ai_today }}<small>{% if ai_limit %}/ {{ ai_limit }}회{% else %}회{% endif %}</small></strong>
+    <em>{{ "AI 연결됨" if llm_mode == "ai" else ("AI 잠시 쉬는 중" if llm_mode == "cooling" else "AI 미연결 - 규칙 기반") }}</em></a>
+  <a class="dash-card{% if dash.no_photo %} warn{% endif %}" href="{{ url_for('admin_listings') }}"><span>사진 없는 매물</span><strong>{{ dash.no_photo }}<small>건</small></strong>
+    <em>매물 수정 화면에서 사진을 올리세요</em></a>
+</section>
 {% if sync_error %}<p class="notice warn">{{ sync_error }}</p>{% endif %}
 
 <section class="admin-cols">

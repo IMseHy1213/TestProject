@@ -93,10 +93,10 @@ def test_https_cookie_through_tunnel(make):
 def test_qr_uses_public_address(make):
     app = make(public_url="https://seungsan.example")
     html = app.test_client().get("/").get_data(as_text=True)
-    assert 'data-share-url="https://seungsan.example/"' in html
+    assert 'data-share-url="https://seungsan.example/?src=share"' in html
     # 공개 주소를 안 적어도 터널로 들어오면 그 주소
     html = make().test_client().get("/", headers=FROM_INTERNET, environ_base=TUNNEL).get_data(as_text=True)
-    assert 'data-share-url="https://seungsan.example/"' in html
+    assert 'data-share-url="https://seungsan.example/?src=share"' in html
 
 
 class Fake(LLMClient):

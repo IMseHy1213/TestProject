@@ -33,7 +33,7 @@ def csrf(c, path="/"):
 def test_home_has_qr_to_home(app):
     html = app.test_client().get("/").get_data(as_text=True)
     assert "이동 중에도 스마트폰으로 간편하게 매물 보기" in html and "<svg" in html
-    assert 'data-share-url="http://192.168.0.12:8000/"' in html
+    assert 'data-share-url="http://192.168.0.12:8000/?src=share"' in html
 
 
 def test_result_detail_qr_opens_that_listing_on_phone(app):
@@ -41,7 +41,7 @@ def test_result_detail_qr_opens_that_listing_on_phone(app):
     html = c.post("/search", data={"q": "음성군 2억원대 땅", "csrf": csrf(c)}, follow_redirects=True).get_data(as_text=True)
     no = re.search(r'매물번호 <strong>([^<]+)</strong>', html).group(1)
     assert "스마트폰으로 스캔하고 현장 가는 길에 다시 보기·바로 문의하기" in html
-    assert f'data-share-url="http://192.168.0.12:8000/m/{no}"' in html
+    assert f'data-share-url="http://192.168.0.12:8000/m/{no}?src=share"' in html
     page = c.get(f"/m/{no}").get_data(as_text=True)
     assert f"매물번호 {no}" in page and "중개사에게 바로 전화" in page and "***" in page  # 지번은 가림
     assert "010-" not in page.split('id="inquiry"')[0]  # 소유자 연락처 없음
@@ -72,4 +72,4 @@ def test_no_qr_when_pc_only(app):
 
 def test_phone_visitor_gets_its_own_address(app):
     html = app.test_client().get("/", base_url="http://192.168.0.12:8000").get_data(as_text=True)
-    assert 'data-share-url="http://192.168.0.12:8000/"' in html
+    assert 'data-share-url="http://192.168.0.12:8000/?src=share"' in html
