@@ -20,7 +20,8 @@ const B = process.argv[3];
 (async () => {
   const b = await chromium.launch(); const pg = await (await b.newContext()).newPage();
   const posts = []; pg.on('request', r => { if (r.method() === 'POST') posts.push([r.url().replace(B, ''), decodeURIComponent(r.postData() || '')]); });
-  await pg.goto(B + '/'); await pg.check('input[name=kind][value="목장"]');
+  await pg.goto(B + '/'); await pg.click('a.nav-inquiry');  // 첫 화면 접수 폼은 접혀 있음 -> '📝 매물 접수' 로 펼침
+  await pg.check('input[name=kind][value="목장"]');
   await pg.fill('#iq-name', '김철수'); await pg.fill('#iq-phone', '01024681357'); await pg.fill('#iq-message', '시험');
   await pg.check('input[name=agree]'); await Promise.all([pg.waitForNavigation(), pg.locator('#inquiry button').click()]);
   await pg.goto(B + '/admin'); await pg.fill('[name=password]', 'pw1234');

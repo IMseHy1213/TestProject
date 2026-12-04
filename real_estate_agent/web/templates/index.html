@@ -42,4 +42,6 @@
 {% endblock %}
 
 
+{# 첫 화면: 매물 접수 폼은 접어 두고, 위쪽 '📝 매물 접수' 버튼을 누르면 펼침 #}
+{% block after_office %}{% if show_inquiry %}{% include "_inquiry_pop.html" %}{% endif %}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

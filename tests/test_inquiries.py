@@ -80,6 +80,7 @@ def test_form_is_on_first_page_right_below_office_info(web):
     assert kinds == ["토지", "아파트", "공장/창고", "상가", "다가구/다세대", "원/투룸", "전원(단독)주택", "목장", "기타"]
     assert 'name="name"' in html and 'name="phone"' in html and 'name="message"' in html and "제출하기" in html
     assert 'href="#inquiry" class="nav-inquiry"' in html  # 위쪽 '📝 매물 접수' 버튼으로 바로 이동
+    assert '<div class="inquiry-pop">' in html  # 첫 화면: 평소에는 접어 두고 '📝 매물 접수' 로 펼침
 
 
 def test_form_on_every_customer_page_not_admin(web):
