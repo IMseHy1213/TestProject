@@ -614,3 +614,13 @@ table.listings td:nth-child(3) { min-width: 5.5em; }
   border-radius: 0 8px 8px 0; font-size: .86rem; line-height: 1.5; }
 .badge.best { background: #f6c945; color: #3a2c00; font-weight: 700; }
 .best-line { margin: 6px 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--brand-soft); font-size: .9rem; }
+
+/* 사무소 표시(등록번호·대표자) · AI 안내 · 개인정보 처리방침 */
+.office-legal { max-width: 828px; margin: 10px auto 0; font-size: .75rem; color: var(--muted); }
+.office-legal a, .consent-note a { color: inherit; text-decoration: underline; }
+.ai-note { max-width: 828px; margin: 0 auto 12px !important; font-size: .75rem; }
+.consent-note { margin: 4px 0 10px; }
+.privacy { max-width: 760px; margin: 0 auto; }
+.privacy h2 { font-size: 1rem; margin: 18px 0 6px; }
+.privacy p { margin: 0 0 6px; line-height: 1.6; }
+.foot .office-legal { margin: 12px auto 0; text-align: center; }  /* .foot p 의 여백보다 우선 (가운데 정렬) */

@@ -250,7 +250,32 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
 
     @app.context_processor
     def inject_network():
-        return {"via_internet": via_internet(request)}
+        from ..office_profile import load as load_profile
+
+        return {"via_internet": via_internet(request), "office_profile": load_profile(settings.db_path)}
+
+    @app.get("/privacy")
+    def privacy():
+        """개인정보 처리방침 (매물 접수 폼의 이름·전화번호·문의 내용)."""
+        from ..office_profile import load as load_profile
+
+        return render_template("privacy.html", profile=load_profile(settings.db_path),
+                               sms_on=bool(os.getenv("SOLAPI_API_KEY")))
+
+    @app.post("/admin/office-profile")
+    def admin_office_profile():
+        """사무소 정보 저장: 대표 공인중개사 · 등록번호 · 개인정보 보유 기간 (사무소 이름은 바꾸지 않음)."""
+        from ..office_profile import save as save_profile
+
+        if not is_admin():
+            abort(403)
+        try:
+            save_profile(settings.db_path, request.form.get("ceo", ""), request.form.get("reg_no", ""),
+                         request.form.get("retention_months", "12"))
+            session["admin_msg"] = "🏢 사무소 정보를 저장했습니다. 손님 화면 아래 사무소 안내에 함께 나옵니다."
+        except ValueError as e:
+            session["admin_msg"] = f"저장하지 못했습니다: {e}"
+        return redirect(url_for("admin") + "#office-title")
 
     @app.before_request
     def check_csrf():
@@ -454,7 +479,10 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
             session["inquiry"] = {"errors": ["접수가 너무 잦습니다. 잠시 뒤에 다시 보내 주시거나 전화로 문의해 주세요."],
                                   "values": form.values}
             return redirect(inquiry_back())
+        from ..office_profile import load as load_profile, purge_expired_inquiries
+
         with lock:
+            purge_expired_inquiries(agent.storage.conn, load_profile(settings.db_path)["retention_months"])
             inquiry_id = inquiries.save(agent.storage.conn, form.values)
         inquiries.notify_background(lambda: agent.storage.conn, inquiry_id,
                                     practice=bool(app.config.get("SAMPLE_MODE")), lock=lock)
@@ -1070,8 +1098,11 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         layout_moves = 0 if app.config.get("SAMPLE_MODE") else len(make_plan(settings.data_dir).moves)
         from .. import inquiries as _inq
 
+        from ..office_profile import load as load_profile, purge_expired_inquiries
+
         with lock:
             _inq.ensure_table(agent.storage.conn)
+            purge_expired_inquiries(agent.storage.conn, load_profile(settings.db_path)["retention_months"])  # 보유 기간 지남
             inquiry_open = agent.storage.conn.execute("SELECT COUNT(*) FROM inquiries WHERE handled=0").fetchone()[0]
             inquiry_total = agent.storage.conn.execute("SELECT COUNT(*) FROM inquiries").fetchone()[0]
             inquiry_rows = [dict(r) for r in agent.storage.conn.execute(  # 관리자 첫 화면: 최근 접수 3건만

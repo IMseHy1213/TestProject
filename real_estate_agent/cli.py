@@ -695,6 +695,8 @@ def build_parser() -> argparse.ArgumentParser:
     up = sub.add_parser("update", help="GitHub 에서 최신 코드 받기 (git pull 이 멈출 때도: 바뀐 파일은 보관함에 옮겨 둠)")
     up.add_argument("--yes", action="store_true", help="묻지 않고 진행")
     sub.add_parser("version", help="지금 폴더의 코드 버전 보기")
+    bk = sub.add_parser("backup", help="매물·data 폴더·키 파일을 날짜별로 백업 (예: python main.py backup E:\\ = USB)")
+    bk.add_argument("dest", nargs="?", default="", help="백업할 곳 (비우면 프로젝트의 '백업' 폴더)")
     ws = sub.add_parser("windows-setup", help="사무실 PC(윈도 10·11): 바탕화면 아이콘 + (선택) 켤 때 자동 실행 · 절전 끄기")
     ws.add_argument("--autostart", choices=["ask", "on", "off"], default="ask")
     mb = sub.add_parser("mobile", help="(web 과 같음) 같은 와이파이에 웹 서비스를 열고 휴대폰 주소·QR 코드를 보여줌")
@@ -800,6 +802,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         from .updater import run_update
 
         return run_update(yes=args.yes)
+    if cmd == "backup":
+        from .backup import main as backup_main
+
+        return backup_main(settings, args.dest or None)
     if cmd == "windows-setup":
         from .windows_setup import run as windows_setup
 

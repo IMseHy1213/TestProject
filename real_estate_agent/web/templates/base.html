@@ -40,6 +40,7 @@
   </main>
   <footer class="foot">
     <p>매물 정보는 중개사무소 보유 자료 기준이며, 정확한 지번·연락처는 상담 시 안내해 드립니다.</p>
+    <p class="ai-note">AI 상담의 답변·추천 이유·'건축 가능' 표시는 참고용입니다. 실제 건축·개발 가능 여부는 토지이용계획확인원과 관할 관청에서 최종 확인하시고, 계약 전 사무실과 상담해 주세요.</p>
     <section class="office" aria-label="사무실 안내">
       <div class="office-item">
         <span class="office-label">📍 위치</span>
@@ -54,6 +55,8 @@
         <span class="office-value">{% for day, time in office.hours %}<span class="office-hours">{{ day }} {{ time }}</span>{% endfor %}</span>
       </div>
     </section>
+    <p class="office-legal">{{ office.name }}{% if office_profile.ceo %} · 대표 공인중개사 {{ office_profile.ceo }}{% endif %}{% if office_profile.reg_no %} · 중개사무소 등록번호 {{ office_profile.reg_no }}{% endif %}
+      · {{ office.address }} · {{ office.phone }} · <a href="{{ url_for('privacy') }}">개인정보 처리방침</a></p>
     {% block after_office %}{% if show_inquiry %}{% include "_inquiry_form.html" %}{% endif %}{% endblock %}
   </footer>
   <div id="toasts" class="toasts" aria-live="polite" aria-label="실시간 알림"></div>

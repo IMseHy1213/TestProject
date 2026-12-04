@@ -61,6 +61,23 @@
       {% endif %}
     </div>
 
+    <div class="panel o5">
+      <h2 id="office-title">🏢 사무소 정보 <small class="muted">(손님 화면 아래에 표시)</small></h2>
+      <p class="meta small-note">인터넷에 매물을 보여 줄 때 표시해야 하는 정보입니다. 사무소 이름({{ office.name }})은 여기서 바꾸지 않습니다.</p>
+      <form method="post" action="{{ url_for('admin_office_profile') }}" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <label for="ceo">대표 공인중개사 성명</label>
+        <input id="ceo" name="ceo" maxlength="20" value="{{ office_profile.ceo }}" placeholder="예) 홍길동">
+        <label for="reg_no">중개사무소 등록번호</label>
+        <input id="reg_no" name="reg_no" maxlength="40" value="{{ office_profile.reg_no }}" placeholder="등록증에 적힌 번호">
+        <label for="retention">매물 접수 개인정보 보유 기간 (개월)</label>
+        <input id="retention" name="retention_months" type="number" min="1" max="60" value="{{ office_profile.retention_months }}">
+        <p class="meta small-note">접수일로부터 이 기간이 지난 접수(이름·전화번호·문의)는 자동으로 지워지고, 개인정보 처리방침에도 이 기간이 나옵니다.</p>
+        <button class="btn">저장</button>
+      </form>
+      {% if not (office_profile.ceo and office_profile.reg_no) %}<p class="notice warn">대표 공인중개사 성명과 등록번호를 넣어 주세요 (인터넷 공개 전 필수).</p>{% endif %}
+    </div>
+
     <div class="panel o6">
       <h2>AI 연결</h2>
       {% if llm_mode == "cooling" %}<p class="notice warn">AI 잠시 쉬는 중 (약 {{ llm_wait }}초 뒤 자동으로 다시 연결) · 그동안 규칙 기반으로 답합니다<br>이유: {{ llm_cool_reason }}</p>

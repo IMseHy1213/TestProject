@@ -18,3 +18,5 @@ my_api_key.py
 sample_data/**/웹입력/
 sample_data/**/웹업로드/
 sample_data/**/_백업/
+# 백업(매물·접수 내역·API 키 포함) - GitHub 에 올리지 않음
+/백업/

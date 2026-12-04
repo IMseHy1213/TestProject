@@ -22,8 +22,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ICON_PNG = PROJECT_ROOT / "real_estate_agent" / "web" / "static" / "icons" / "icon-192.png"
 START_BAT = "켜기.bat"
 UPDATE_BAT = "최신으로 바꾸기.bat"
+BACKUP_BAT = "백업하기.bat"
 SHORTCUT_START = "매물 추천 켜기"
 SHORTCUT_UPDATE = "매물 추천 최신으로 바꾸기"
+SHORTCUT_BACKUP = "매물 추천 백업하기"
 SHORTCUT_AUTOSTART = "매물 추천 (자동 실행)"
 YES = {"y", "yes", "ㅛ", "예", "네", "응"}
 
@@ -71,6 +73,8 @@ def shortcut_script(project: Path, icon: Path, autostart: Optional[bool]) -> str
         f"{_ps_quote('토지·공장 매물 추천 프로그램 켜기')}",
         f"Make (Join-Path $desk {_ps_quote(SHORTCUT_UPDATE + '.lnk')}) {_ps_quote(update)} '' 1 "
         f"{_ps_quote('GitHub 에서 최신 코드 받기')}",
+        f"Make (Join-Path $desk {_ps_quote(SHORTCUT_BACKUP + '.lnk')}) {_ps_quote(project / BACKUP_BAT)} '' 1 "
+        f"{_ps_quote('매물·접수 내역·키 파일 백업 (USB 가능)')}",
     ]
     auto = f"(Join-Path $startup {_ps_quote(SHORTCUT_AUTOSTART + '.lnk')})"
     if autostart is True:  # 컴퓨터를 켜면 작은 창(최소화)으로 켜고 브라우저는 열지 않음
@@ -138,7 +142,7 @@ def run(autostart: str = "ask", ask: Callable[[str], str] = input, project: Path
         print(f"   대신 이 폴더의 '{START_BAT}' 를 마우스 오른쪽 → 보내기 → 바탕 화면에 바로 가기 만들기 를 쓰세요.")
         return 1
     print((r.stdout or "").rstrip())
-    print(f"✅ 바탕화면에 '{SHORTCUT_START}', '{SHORTCUT_UPDATE}' 아이콘을 만들었습니다.")
+    print(f"✅ 바탕화면에 '{SHORTCUT_START}', '{SHORTCUT_UPDATE}', '{SHORTCUT_BACKUP}' 아이콘을 만들었습니다.")
     if on:
         print("✅ 컴퓨터를 켜면 작은 창으로 자동 실행됩니다 (끄려면: python main.py windows-setup --autostart off)")
 

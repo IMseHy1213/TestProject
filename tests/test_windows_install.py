@@ -11,7 +11,7 @@ import pytest
 from real_estate_agent import updater, windows_setup
 
 ROOT = Path(__file__).resolve().parent.parent
-BATS = ["설치하기.bat", "켜기.bat", "최신으로 바꾸기.bat"]
+BATS = ["설치하기.bat", "켜기.bat", "최신으로 바꾸기.bat", "백업하기.bat"]
 
 
 def bat_text(name):
