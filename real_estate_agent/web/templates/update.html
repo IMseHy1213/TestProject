@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}업데이트·백업{% endblock %}
+{% block content %}
+{#- 프로그램 업데이트(최신 코드 받기 -> 자동으로 다시 켜기)와 백업. 바탕화면 아이콘은 '켜기' 하나면 됨 -#}
+<div class="page-head"><h1>업데이트 · 백업</h1></div>
+{% if msg %}<p class="notice{% if msg.startswith('❌') or '확인란' in msg %} warn{% endif %}" role="status">{{ msg }}</p>{% endif %}
+
+<section class="panel" id="update">
+  <h2>🔄 프로그램 업데이트</h2>
+  <p class="meta">지금 버전: <code>{{ current.commit or "알 수 없음" }}</code> {{ current.date }}{% if current.subject %} · {{ current.subject }}{% endif %}</p>
+
+  {% if restarting %}
+    <div class="update-restart" id="restart-wait" data-next="{{ url_for('admin_update') }}">
+      <p class="notice" role="status">✅ 최신 코드로 바꿨습니다. <b>프로그램을 다시 켜는 중</b>입니다 … 잠시 뒤 이 화면이 저절로 새로 열립니다.</p>
+      <p class="meta">(10~30초. 화면이 그대로면 브라우저에서 새로고침(F5)을 눌러 주세요)</p>
+    </div>
+  {% elif info and info.state == "available" %}
+    <p class="notice">새 버전이 있습니다 <b>({{ info.behind }}개 변경)</b></p>
+    {% if info.changes %}<ul class="update-changes">{% for c in info.changes %}<li><span class="muted">{{ c.date }}</span> {{ c.subject }}</li>{% endfor %}</ul>{% endif %}
+    <form method="post" class="update-go">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="op" value="apply">
+      {% if info.changed_files %}
+      <p class="notice warn">이 PC 에서 바뀐 코드 파일 {{ info.changed_files | length }}개: {{ info.changed_files[:5] | join(", ") }}
+        <label class="check"><input type="checkbox" name="stash" value="1"> 이 파일들을 보관함(git stash)에 옮기고 업데이트 (지우지 않음)</label></p>
+      {% endif %}
+      <button class="btn primary">⬇ 지금 업데이트</button>
+      <span class="meta">매물 폴더 · 접수 내역 · AI 키는 그대로 둡니다. 끝나면 자동으로 다시 켜집니다.</span>
+    </form>
+  {% elif info and info.state == "zip" %}
+    <p class="notice">이 폴더는 압축 파일로 받은 폴더입니다. 업데이트를 누르면 GitHub 와 연결하면서 최신으로 바꿉니다.</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="op" value="apply">
+      <button class="btn primary">⬇ 연결하고 업데이트</button></form>
+  {% elif info and info.state == "latest" %}
+    <p class="notice" role="status">✅ 최신 버전입니다.{% if info.ahead %} (이 PC 에만 있는 변경 {{ info.ahead }}개){% endif %}</p>
+  {% elif info %}
+    <p class="notice warn">{{ info.error }}</p>
+  {% endif %}
+
+  {% if log_text and not restarting %}<pre class="update-log">{{ log_text }}</pre>{% endif %}
+  {% if not restarting and not (info and info.state in ("available", "zip")) %}
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="op" value="check">
+    <button class="btn">🔍 새 버전 확인</button></form>
+  {% endif %}
+</section>
+
+<section class="panel" id="backup">
+  <h2>💾 백업</h2>
+  <p class="meta">매물 폴더 · 매물 접수 내역 등(data) · AI 키 파일을 날짜별 폴더로 복사합니다. 최근 10개만 남깁니다.
+    소유자 연락처·키가 들어 있으니 USB 는 사무실에 보관하세요.</p>
+  <form method="post" class="row left">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="op" value="backup">
+    <label>백업할 곳
+      <select name="dest">
+        <option value="">이 PC (프로젝트의 '백업' 폴더)</option>
+        {% for d in drives %}<option value="{{ d }}">USB {{ d }}</option>{% endfor %}
+      </select></label>
+    <button class="btn primary">💾 지금 백업하기</button>
+  </form>
+  {% if not drives %}<p class="meta small-note">USB 를 꽂고 이 화면을 새로고침하면 USB 를 고를 수 있습니다.</p>{% endif %}
+  {% if backups %}<p class="meta">최근 백업: {% for b in backups %}<code>{{ b.name }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

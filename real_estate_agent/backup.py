@@ -97,3 +97,34 @@ def main(settings, dest: Optional[str] = None) -> int:
     print(f"✅ 백업했습니다: {target}  (파일 {files}개)")
     print("   소유자 연락처·API 키가 들어 있으니 USB 는 사무실에 안전하게 보관하세요. 최근 10개만 남깁니다.")
     return 0
+
+
+def removable_drives() -> list[str]:
+    """꽂혀 있는 USB 같은 이동식 드라이브 (윈도만, 예: ['E:\\']). 다른 운영체제는 빈 목록."""
+    import sys
+
+    if not sys.platform.startswith("win"):
+        return []
+    try:
+        import ctypes
+
+        get_type = ctypes.windll.kernel32.GetDriveTypeW
+    except (ImportError, AttributeError, OSError):
+        return []
+    out = []
+    for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
+        root = f"{letter}:\\"
+        try:
+            if get_type(root) == 2 and Path(root).exists():  # 2 = 이동식(USB)
+                out.append(root)
+        except OSError:
+            continue
+    return out
+
+
+def recent_backups(dest: Optional[str] = None, limit: int = 5) -> list[dict]:
+    root = Path(dest) if dest else PROJECT_ROOT / "백업"
+    if not root.exists():
+        return []
+    items = sorted((p for p in root.iterdir() if p.is_dir() and p.name.startswith(PREFIX)), reverse=True)[:limit]
+    return [{"name": p.name, "path": str(p)} for p in items]

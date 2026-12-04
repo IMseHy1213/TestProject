@@ -152,6 +152,47 @@ def run_update(yes: bool = False, branch: str = BRANCH, ask=input) -> int:
     return 0
 
 
+def check(branch: str = BRANCH) -> dict:
+    """관리자 화면 '업데이트': 새 버전이 있는지 (바꾸지는 않음).
+    state: latest(최신) · available(새 버전 있음) · zip(압축 폴더라 연결 필요) · error"""
+    out = {"current": version(), "behind": 0, "changes": [], "changed_files": [], "state": "error", "error": ""}
+    if shutil.which("git") is None:
+        out["error"] = "이 PC 에 Git 이 없어 업데이트를 받을 수 없습니다. 설치하기.bat 을 한 번 더 실행하면 Git 을 설치합니다."
+        return out
+    if _git("rev-parse", "--is-inside-work-tree").returncode != 0:
+        if (PROJECT_ROOT / "main.py").exists() and not (PROJECT_ROOT / ".git").exists():
+            out["state"] = "zip"  # 업데이트를 누르면 GitHub 와 연결하며 최신으로
+            return out
+        out["error"] = "이 폴더는 GitHub 에서 받은 프로젝트 폴더가 아닙니다."
+        return out
+    f = _git("fetch", "origin", branch)
+    if f.returncode != 0:
+        out["error"] = "새 버전을 확인하지 못했습니다 (인터넷 연결 확인): " + (f.stderr.strip() or f.stdout.strip())[-200:]
+        return out
+    remote = f"origin/{branch}"
+    out["behind"] = int(_git("rev-list", "--count", f"HEAD..{remote}").stdout.strip() or 0)
+    out["ahead"] = int(_git("rev-list", "--count", f"{remote}..HEAD").stdout.strip() or 0)
+    out["changes"] = [line for line in _git("log", "--format=%cd|%s", "--date=format:%m-%d %H:%M",
+                                            f"HEAD..{remote}").stdout.splitlines() if "|" in line][:20]
+    out["changes"] = [dict(zip(("date", "subject"), c.split("|", 1))) for c in out["changes"]]
+    out["changed_files"] = _changed_files()
+    cur = _git("branch", "--show-current").stdout.strip()
+    out["state"] = "available" if out["behind"] or cur != branch else "latest"
+    return out
+
+
+def apply(branch: str = BRANCH) -> tuple[bool, str]:
+    """관리자 화면에서 '지금 업데이트': 터미널 update 와 똑같이 하되 묻지 않음 -> (바뀌었는지, 진행 기록)."""
+    import contextlib
+    import io
+
+    before = version()["commit"]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = run_update(yes=True, branch=branch)
+    return rc == 0 and version()["commit"] != before, buf.getvalue().strip()
+
+
 def port_in_use(host: str, port: int) -> bool:
     """다른 프로그램(예: 예전에 켜 둔 이 프로그램)이 이미 이 포트를 쓰고 있는지."""
     import socket

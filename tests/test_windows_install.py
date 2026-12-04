@@ -77,12 +77,15 @@ def test_shortcut_script_desktop_and_autostart(tmp_path):
     project = Path("C:/Users/사장/매물 추천's")
     on = windows_setup.shortcut_script(project, tmp_path / "i.ico", True)
     assert "GetFolderPath('Desktop')" in on and "GetFolderPath('Startup')" in on  # OneDrive 바탕화면도
-    assert "매물 추천 켜기.lnk" in on and "매물 추천 최신으로 바꾸기.lnk" in on
+    assert "매물 추천 켜기.lnk" in on
+    assert "Make (Join-Path $desk '매물 추천 최신으로 바꾸기.lnk')" not in on  # 아이콘은 '켜기' 하나만
+    assert "Remove-Item (Join-Path $desk '매물 추천 최신으로 바꾸기.lnk')" in on  # 예전 아이콘 정리
     assert "'--no-browser' 7" in on  # 자동 실행은 최소화 + 브라우저 안 염
     assert "매물 추천''s" in on  # 경로의 작은따옴표 이스케이프
     off = windows_setup.shortcut_script(project, tmp_path / "i.ico", False)
     assert "Remove-Item" in off and "'--no-browser'" not in off
-    assert "Startup" in off and "Remove-Item" not in windows_setup.shortcut_script(project, tmp_path / "i.ico", None)
+    none = windows_setup.shortcut_script(project, tmp_path / "i.ico", None)
+    assert "Remove-Item (Join-Path $startup" in off and "Remove-Item (Join-Path $startup" not in none  # 묻지 않으면 자동 실행은 그대로
 
 
 def test_windows_setup_run(tmp_path, monkeypatch):

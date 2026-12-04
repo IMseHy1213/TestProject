@@ -275,7 +275,9 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     def inject_network():
         from ..office_profile import load as load_profile
 
-        return {"via_internet": via_internet(request), "office_profile": load_profile(settings.db_path)}
+        return {"via_internet": via_internet(request), "office_profile": load_profile(settings.db_path),
+                # '업데이트' 버튼: 사무실 PC 에서 연 화면(또는 로그인한 관리자)에만. 휴대폰·인터넷 손님에게는 안 보임
+                "show_update": not via_internet(request) and (is_this_pc(request) or is_admin())}
 
     @app.get("/privacy")
     def privacy():
@@ -385,6 +387,10 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                 "upload_folders": lambda: destination_folders(settings.data_dir),
                 "upload_accept": ",".join(sorted(SUPPORTED)), "default_upload_folder": default_upload_folder(settings.data_dir),
                 "office": OFFICE_INFO, "sample_mode": app.config.get("SAMPLE_MODE", False)}
+
+    def restart_later(delay: float = 1.5) -> None:
+        """업데이트한 새 코드로 프로그램 다시 켜기 (화면 응답을 보낸 뒤)."""
+        threading.Thread(target=_restart_program, args=(delay,), daemon=True).start()
 
     def current() -> Optional[tuple[RecommendationSession, str]]:
         return store.get(session.get("sid"))
@@ -1394,6 +1400,49 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                started_at=app.config["STARTED_AT"].strftime("%m-%d %H:%M"),
                                conn_check=session.pop("conn_check", None))
 
+    @app.route("/admin/update", methods=["GET", "POST"])
+    def admin_update():
+        """프로그램 업데이트(GitHub 최신 코드 받기 -> 자동으로 다시 켜기)와 백업을 화면에서."""
+        from .. import backup as _backup
+        from .. import updater
+
+        if not is_admin():
+            return login_page()
+        if via_internet(request) and request.method == "POST":
+            abort(403)  # 인터넷(터널)으로 들어온 관리자는 업데이트·백업을 못 함 (사무실 PC 에서만)
+        info, log_text, restarting, msg = None, "", False, ""
+        op = request.form.get("op", "") if request.method == "POST" else ""
+        if op == "check":
+            info = updater.check()
+        elif op == "apply":
+            info = updater.check()
+            if info["changed_files"] and not request.form.get("stash"):
+                msg = "이 PC 에서 바뀐 코드 파일이 있습니다. 아래 확인란에 표시한 뒤 다시 눌러 주세요."
+            elif info["state"] in {"available", "zip"}:
+                with lock:
+                    changed_, log_text = updater.apply()
+                if changed_:
+                    restarting = True
+                    restart_later()
+                elif not log_text:
+                    log_text = "바뀐 것이 없습니다."
+            else:
+                msg = info.get("error") or "✅ 이미 최신입니다."
+        elif op == "backup":
+            dest = request.form.get("dest", "")
+            if dest and dest not in _backup.removable_drives():
+                dest = ""
+            try:
+                with lock:
+                    target = _backup.run_backup(settings, dest or None)
+                n = sum(1 for f in target.rglob("*") if f.is_file())
+                msg = f"💾 백업했습니다: {target} (파일 {n}개). 최근 10개만 남깁니다."
+            except (OSError, ValueError) as e:
+                msg = f"❌ 백업하지 못했습니다: {e}"
+        return render_template("update.html", title="업데이트·백업", info=info, log_text=log_text, restarting=restarting,
+                               msg=msg, current=updater.version(), drives=_backup.removable_drives(),
+                               backups=_backup.recent_backups())
+
     @app.get("/admin/traffic")
     def admin_traffic():
         """유입 현황: 기간별 조회·방문자·유입 경로·날짜별 조회·많이 본 매물."""
@@ -1813,6 +1862,25 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     return app
 
 
+RESTART_CODE = 4  # 켜기.bat 이 이 번호로 끝나면 프로그램을 바로 다시 켬
+
+
+def _restart_program(delay: float = 1.5) -> None:  # pragma: no cover - 프로세스를 끝냄
+    import subprocess
+    import sys
+
+    time.sleep(delay)
+    if os.getenv("REA_LAUNCHER") == "bat":
+        os._exit(RESTART_CODE)
+    args = list(sys.argv) or [str(PROJECT_ROOT / "main.py")]
+    if len(args) < 2 or args[1].startswith("-"):
+        args.insert(1, "web")
+    if "--no-browser" not in args:
+        args.append("--no-browser")
+    subprocess.Popen([sys.executable, *args], cwd=os.getcwd(), env=dict(os.environ, REA_RESTART="1"))
+    os._exit(0)
+
+
 def run(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True, settings: Optional[Settings] = None):
     """웹 서비스 실행 (Windows 에서도 동작하는 waitress 서버 사용)."""
     from waitress import serve
@@ -1820,6 +1888,12 @@ def run(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True, se
     from ..updater import port_in_use, version_text
 
     url = f"http://{'localhost' if host in {'127.0.0.1', '0.0.0.0'} else host}:{port}"
+    if os.getenv("REA_RESTART"):  # 업데이트 뒤 다시 켜는 중: 예전 프로그램이 포트를 놓을 때까지 기다림
+        for _ in range(40):
+            if not port_in_use(host, port):
+                break
+            time.sleep(0.5)
+        open_browser = False
     if port_in_use(host, port):  # 예전에 켜 둔 프로그램이 아직 돌고 있으면 새 코드가 아니라 그 화면이 보임
         print(f"\n⚠ 프로그램이 이미 켜져 있습니다 ({port}번 포트 사용 중). 켜져 있는 화면을 브라우저로 엽니다.")
         print("   최신 코드로 바꾼 직후라면: 켜져 있는 창(검은 창·VS Code 터미널)을 닫거나 Ctrl+C 로 끈 뒤 다시 켜세요.")

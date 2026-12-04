@@ -23,6 +23,7 @@
     </a>
     <nav>
       {% if is_admin %}
+        {% if show_update %}<a href="{{ url_for('admin_update') }}" class="nav-update">🔄 업데이트</a>{% endif %}
         <a href="{{ url_for('admin') }}">관리자</a>
         <form method="post" action="{{ url_for('admin_logout') }}" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf_token() }}">
@@ -30,6 +31,7 @@
         </form>
       {% else %}
         {% if show_inquiry %}<a href="#inquiry" class="nav-inquiry">📝 매물 접수</a>{% endif %}
+        {% if show_update %}<a href="{{ url_for('admin_update') }}" class="nav-update">🔄 업데이트</a>{% endif %}{# 사무실 PC 에서만 #}
         {% if not via_internet %}<a href="{{ url_for('admin') }}" class="muted">관리자</a>{% endif %}{# 인터넷 손님에게는 관리자 링크를 보이지 않음 #}
       {% endif %}
     </nav>

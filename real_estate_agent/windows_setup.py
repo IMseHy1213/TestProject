@@ -51,7 +51,7 @@ def _ps_quote(text: str) -> str:
 
 def shortcut_script(project: Path, icon: Path, autostart: Optional[bool]) -> str:
     """바로가기를 만드는(또는 자동 실행을 지우는) PowerShell 스크립트."""
-    start, update = project / START_BAT, project / UPDATE_BAT
+    start = project / START_BAT
     lines = [
         "$ErrorActionPreference = 'Stop'",
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
@@ -71,11 +71,11 @@ def shortcut_script(project: Path, icon: Path, autostart: Optional[bool]) -> str
         "}",
         f"Make (Join-Path $desk {_ps_quote(SHORTCUT_START + '.lnk')}) {_ps_quote(start)} '' 1 "
         f"{_ps_quote('토지·공장 매물 추천 프로그램 켜기')}",
-        f"Make (Join-Path $desk {_ps_quote(SHORTCUT_UPDATE + '.lnk')}) {_ps_quote(update)} '' 1 "
-        f"{_ps_quote('GitHub 에서 최신 코드 받기')}",
-        f"Make (Join-Path $desk {_ps_quote(SHORTCUT_BACKUP + '.lnk')}) {_ps_quote(project / BACKUP_BAT)} '' 1 "
-        f"{_ps_quote('매물·접수 내역·키 파일 백업 (USB 가능)')}",
     ]
+    # 업데이트·백업은 프로그램 화면(🔄 업데이트)에서 하므로 바탕화면 아이콘은 '켜기' 하나만. 예전 아이콘은 지움
+    for old in (SHORTCUT_UPDATE, SHORTCUT_BACKUP):
+        f = f"(Join-Path $desk {_ps_quote(old + '.lnk')})"
+        lines.append(f"if (Test-Path {f}) {{ Remove-Item {f}; Write-Output '  예전 아이콘 정리: {old}' }}")
     auto = f"(Join-Path $startup {_ps_quote(SHORTCUT_AUTOSTART + '.lnk')})"
     if autostart is True:  # 컴퓨터를 켜면 작은 창(최소화)으로 켜고 브라우저는 열지 않음
         lines.append(f"Make {auto} {_ps_quote(start)} '--no-browser' 7 {_ps_quote('컴퓨터를 켜면 매물 추천 프로그램 자동 실행')}")
@@ -142,7 +142,8 @@ def run(autostart: str = "ask", ask: Callable[[str], str] = input, project: Path
         print(f"   대신 이 폴더의 '{START_BAT}' 를 마우스 오른쪽 → 보내기 → 바탕 화면에 바로 가기 만들기 를 쓰세요.")
         return 1
     print((r.stdout or "").rstrip())
-    print(f"✅ 바탕화면에 '{SHORTCUT_START}', '{SHORTCUT_UPDATE}', '{SHORTCUT_BACKUP}' 아이콘을 만들었습니다.")
+    print(f"✅ 바탕화면에 '{SHORTCUT_START}' 아이콘을 만들었습니다. 매일 이것만 누르면 됩니다.")
+    print("   업데이트·백업은 프로그램 화면 위쪽의 '🔄 업데이트' 에서 합니다.")
     if on:
         print("✅ 컴퓨터를 켜면 작은 창으로 자동 실행됩니다 (끄려면: python main.py windows-setup --autostart off)")
 

@@ -279,3 +279,18 @@ document.querySelectorAll('a[href="#inquiry"]:not(.no-match-btn)').forEach(funct
     if (ev.key === "ArrowRight") show(cur + 1);
   });
 })();
+
+// 업데이트 뒤 프로그램이 다시 켜지면 화면을 새로 엶
+(function () {
+  var box = document.getElementById("restart-wait");
+  if (!box) return;
+  var next = box.getAttribute("data-next"), wentDown = false, tries = 0;
+  function ping() {
+    tries += 1;
+    fetch(next, { cache: "no-store" }).then(function (r) {
+      if (r.ok && (wentDown || tries > 6)) { location.href = next; return; }
+      setTimeout(ping, 1500);
+    }).catch(function () { wentDown = true; setTimeout(ping, 1500); });
+  }
+  setTimeout(ping, 2500);
+})();

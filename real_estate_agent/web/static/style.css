@@ -792,3 +792,11 @@ a.dash-card:hover { border-color: var(--brand); }
 .detail-react .mini-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
 .reason-sum { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
 .detail-react > .badge { align-self: flex-start; }
+.topbar nav .nav-update { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--brand); color: var(--brand); background: var(--surface); text-decoration: none; font-weight: 600; white-space: nowrap; }
+.topbar nav .nav-update:hover { background: var(--brand); color: #fff; }
+@media (max-width: 480px) { .topbar nav .nav-update { padding: 5px 10px; font-size: .9rem; } }
+.update-changes { margin: 6px 0 12px; padding-left: 18px; }
+.update-changes li { margin: 3px 0; }
+.update-log { max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 0.85rem; background: var(--surface-2, rgba(0,0,0,.04)); padding: 10px; border-radius: 8px; }
+.update-go { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.update-go .notice { flex-basis: 100%; }
