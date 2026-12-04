@@ -150,6 +150,9 @@ class Settings:
     # OpenAI 모델 ID는 계정에서 실제 사용 가능한 이름으로 바꿔주세요 (기본: gpt-6-luna-20260922).
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-6-luna-20260922"))
 
+    # 와이파이 밖(인터넷) 공개 주소 (예: https://seungsan.kr). 넣으면 QR·공유 링크가 이 주소를 씀 (.env: REA_PUBLIC_URL)
+    public_url: str = field(default_factory=lambda: os.getenv("REA_PUBLIC_URL", "").strip().rstrip("/"))
+
     # 공공데이터 / GIS (선택)
     data_go_kr_key: str = field(default_factory=lambda: os.getenv("DATA_GO_KR_SERVICE_KEY", ""))
     vworld_key: str = field(default_factory=lambda: os.getenv("VWORLD_API_KEY", ""))

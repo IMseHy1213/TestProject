@@ -9,11 +9,13 @@ LLM_STRATEGY=order          : LLM_PROVIDERS 에 적은 순서대로 (앞의 것�
 from __future__ import annotations
 
 import logging
+import json
 import os
 import re
 import time
 from collections import deque
-from typing import Any, Callable
+from pathlib import Path
+from typing import Any, Callable, Optional
 
 from .base import LLMClient, LLMUnavailable, take_usage
 
@@ -57,6 +59,13 @@ class LLMRouter:
         self.strategy = os.getenv("LLM_STRATEGY", "balance").strip().lower() or "balance"
         self._turn = 0  # 사용량이 같을 때 번갈아 고르기 위한 순번
         self.usage: dict[str, int] = {}  # 이번 실행에서 LLM 별로 성공한 횟수 (관리자 화면 표시)
+        # 하루 AI 사용 상한 (인터넷에 열면 누구나 쓰므로 요금 보호). 넘으면 그날은 규칙 기반. 0 = 제한 없음
+        try:
+            self.daily_limit = max(0, int(os.getenv("REA_AI_DAILY_LIMIT", "300")))
+        except ValueError:
+            self.daily_limit = 300
+        self.usage_file: Optional[Path] = None  # 오늘 사용 횟수를 적어 두는 파일 (프로그램을 껐다 켜도 이어서 셈)
+        self._today = ("", 0)  # (날짜, 오늘 AI 호출 수)
         self.last_ok: dict[str, tuple[float, float]] = {}  # LLM 이름 -> (마지막 성공 시각, 걸린 ms) - 연결 상태 칸
         self.last_fail_at: dict[str, float] = {}
 
@@ -185,8 +194,39 @@ class LLMRouter:
         return (f"사용 가능 LLM: {active} ({mode})" + (f" | 이번 실행 사용 횟수: {used}" if used else "")
                 + (f" | 비활성: {off}" if off else "") + " | 최종 대체: 규칙 기반")
 
+    # ------------------------------------------------------------------ 하루 사용 상한
+    def today_count(self) -> int:
+        day = time.strftime("%Y-%m-%d")
+        if self._today[0] != day:
+            n = 0
+            if self.usage_file:
+                try:
+                    saved = json.loads(self.usage_file.read_text(encoding="utf-8"))
+                    n = int(saved.get(day, 0))
+                except (OSError, ValueError, AttributeError):
+                    n = 0
+            self._today = (day, n)
+        return self._today[1]
+
+    def _count_call(self) -> None:
+        n = self.today_count() + 1
+        self._today = (self._today[0], n)
+        if self.usage_file:
+            try:
+                self.usage_file.parent.mkdir(parents=True, exist_ok=True)
+                self.usage_file.write_text(json.dumps({self._today[0]: n}), encoding="utf-8")
+            except OSError:
+                pass
+
+    def over_daily_limit(self) -> bool:
+        return bool(self.daily_limit and self.today_count() >= self.daily_limit)
+
     def _try(self, fn_name: str, *args: Any, optional: bool = False, **kwargs: Any) -> Any:
         last_err: Exception | None = None
+        if self.clients and self.over_daily_limit():
+            self.last_used = "rule"
+            raise LLMUnavailable(f"오늘 AI 사용 상한({self.daily_limit}회)을 다 써서 내일까지 규칙 기반으로 답합니다",
+                                 kind="daily_limit")
         candidates = self._order()
         if optional:  # 설명·학습 같은 부가 요청: LLM 마다 1분 예산 안에서만
             candidates = [c for c in candidates if self._recent(c) < self.optional_per_min]
@@ -199,6 +239,7 @@ class LLMRouter:
                 continue
             err: LLMUnavailable | None = None
             self._recent_calls.setdefault(c.name, deque()).append(time.time())
+            self._count_call()
             with _llm_span(fn_name, c, optional) as obs:
                 try:
                     started = time.time()

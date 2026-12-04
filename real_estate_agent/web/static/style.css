@@ -603,3 +603,8 @@ table.listings td:nth-child(3) { min-width: 5.5em; }
 }
 .qr-box.no-qr { display: none; }  /* 이 PC 에서만 켰을 때(PC 화면): QR 이 없으면 칸도 숨김 */
 @media (max-width: 640px) { .qr-box.no-qr { display: flex; } }
+
+/* 매물 접수 폼 접어 두기 (검색 결과·AI 상담): '📝 매물 접수'·'▶' 를 누르면 펼침 */
+.inquiry-pop { display: none; }
+.inquiry-pop.open, .inquiry-pop:has(#inquiry:target) { display: block; }
+.card.empty .inquiry { margin: 16px 0 12px; }

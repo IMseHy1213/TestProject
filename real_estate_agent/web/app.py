@@ -52,6 +52,7 @@ SESSION_TTL_SEC = 2 * 60 * 60
 MAX_SESSIONS = 500
 # 사무실 안내 (모든 화면 아래쪽). 바뀌면 여기만 고치면 됩니다.
 OFFICE_INFO = {
+    "name": "승산공인중개사무소",  # 화면 맨 위 제목 · 브라우저 탭 · 홈 화면 아이콘 이름 (사장님 지시 없이 바꾸지 않음)
     "address": "충청북도 음성군 대소읍 오태로 137번길 13",
     "phone": "043-877-5242",
     "hours": [("월~토", "10:00 ~ 21:00"), ("일요일", "10:00 ~ 18:00")],
@@ -142,6 +143,17 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
     agent = agent or RealEstateAgent(settings)
     app = Flask(__name__)
     app.config["STARTED_AT"] = datetime.now()  # 관리자 '연결 상태' 칸: 웹 서버가 켜진 시각
+    from flask.sessions import SecureCookieSessionInterface
+
+    from .netaccess import TunnelFix, is_this_pc, via_internet
+
+    app.wsgi_app = TunnelFix(app.wsgi_app, settings.public_url)  # 터널 뒤: 진짜 손님 주소·https
+
+    class _Sessions(SecureCookieSessionInterface):
+        def get_cookie_secure(self, app_):  # https(터널)로 들어온 손님의 쿠키는 https 에서만 오가게
+            return bool(app_.config["SESSION_COOKIE_SECURE"] or request.is_secure)
+
+    app.session_interface = _Sessions()
     app.config.update(
         SECRET_KEY=_secret_key(settings),
         MAX_CONTENT_LENGTH=MAX_UPLOAD_MB * 1024 * 1024,
@@ -224,7 +236,21 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         given = request.headers.get("Authorization", "")
         if token and hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
             return True
-        return is_admin() or (not token and request.remote_addr in {"127.0.0.1", "::1"})
+        return is_admin() or (not token and is_this_pc(request))  # 터널로 들어온 인터넷 손님은 '이 PC' 가 아님
+
+    def admin_from_internet_allowed() -> bool:
+        return os.getenv("REA_ADMIN_FROM_INTERNET", "0") == "1"
+
+    @app.before_request
+    def admin_only_in_office():
+        """관리자 화면은 사무실 와이파이(또는 이 PC)에서만. 인터넷(터널·포트 포워딩)으로는 열지 않음."""
+        if request.path.startswith("/admin") and via_internet(request) and not admin_from_internet_allowed():
+            return render_template("error.html", message="관리자 화면은 사무실 와이파이(또는 사무실 PC)에서만 열립니다.",
+                                   retry_url=url_for("index"), retry_label="처음 화면으로"), 403
+
+    @app.context_processor
+    def inject_network():
+        return {"via_internet": via_internet(request)}
 
     @app.before_request
     def check_csrf():
@@ -246,7 +272,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         vid = getattr(request, "_new_vid", "")
         if vid:
             resp.set_cookie(VISITOR_COOKIE, vid, max_age=VISITOR_DAYS * 86400, httponly=True, samesite="Lax",
-                            secure=app.config["SESSION_COOKIE_SECURE"])
+                            secure=bool(app.config["SESSION_COOKIE_SECURE"] or request.is_secure))
         return resp
 
     @app.after_request
@@ -322,7 +348,12 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
 
     # ------------------------------------------------------------ 휴대폰으로 이어 보기 (QR · 링크 공유)
     def phone_base() -> str:
-        """휴대폰이 열 수 있는 이 프로그램 주소. 이 PC 에서만 켰으면(--local) '' -> QR 을 보여 주지 않음."""
+        """휴대폰이 열 수 있는 이 프로그램 주소. 인터넷 공개 주소(REA_PUBLIC_URL)가 있으면 그것 (와이파이 밖에서도 열림).
+        없으면 와이파이 주소, 이 PC 에서만 켰으면(--local) '' -> QR 을 보여 주지 않음."""
+        if settings.public_url:
+            return settings.public_url
+        if via_internet(request):
+            return request.host_url.rstrip("/")  # 터널 주소로 들어옴 (https://…)
         if app.config.get("BIND_HOST") != "0.0.0.0":
             return ""
         host = (request.host or "").split(":")[0]
@@ -419,7 +450,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         if form.errors:
             session["inquiry"] = {"errors": form.errors, "values": form.values}
             return redirect(inquiry_back())
-        if not inquiry_limit.allow(request.remote_addr or "?"):
+        if not inquiry_limit.allow(request.remote_addr or "?"):  # 터널 뒤에서도 손님마다 (TunnelFix)
             session["inquiry"] = {"errors": ["접수가 너무 잦습니다. 잠시 뒤에 다시 보내 주시거나 전화로 문의해 주세요."],
                                   "values": form.values}
             return redirect(inquiry_back())
@@ -993,7 +1024,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         """서버를 켠 PC 에서 직접 접속했는지 (처음 비밀번호 정하기는 이 경우에만 허용)."""
         if request.headers.get("X-Forwarded-For") or request.headers.get("Forwarded"):
             return False  # 프록시(인터넷 공개) 뒤에서 들어온 요청
-        return request.remote_addr in {"127.0.0.1", "::1"}
+        return is_this_pc(request)
 
     def login_page(status: int = 200, **kw):
         return render_template("login.html", configured=auth.configured, local=is_local_request(),
@@ -1059,7 +1090,9 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
                                llm_wait=agent.llm.seconds_until_retry(), llm_reason=agent.llm.off_reason(),
                                llm_cool_reason=agent.llm.cooling_reason(), sync_error=state["sync_error"],
                                message=session.pop("admin_msg", ""), pw_source=auth.source,
-                               min_len=MIN_PASSWORD_LEN, ai_health=agent.llm.health(),
+                               min_len=MIN_PASSWORD_LEN, ai_health=agent.llm.health(), public_url=settings.public_url,
+                               ai_today=getattr(agent.llm, "today_count", lambda: 0)(),
+                               ai_limit=getattr(agent.llm, "daily_limit", 0),
                                started_at=app.config["STARTED_AT"].strftime("%m-%d %H:%M"),
                                conn_check=session.pop("conn_check", None))
 
@@ -1382,7 +1415,7 @@ def create_app(settings: Optional[Settings] = None, agent: Optional[RealEstateAg
         """휴대폰 '홈 화면에 추가' 용: 앱 이름·아이콘·전체 화면."""
         icon = lambda name: url_for("static", filename=f"icons/{name}")
         body = {
-            "name": "토지·공장 매물 추천", "short_name": "매물 추천", "lang": "ko",
+            "name": OFFICE_INFO["name"], "short_name": OFFICE_INFO["name"], "lang": "ko",
             "description": "토지·공장 매물을 찾고 AI 상담을 받는 사무실 매물 추천",
             "start_url": url_for("index"), "scope": "/", "display": "standalone",
             "background_color": "#f3efe4", "theme_color": "#1f5f4a",

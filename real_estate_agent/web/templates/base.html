@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}토지·공장 매물 추천{% endblock %} · Real Estate Recommendation Agent</title>
+  <title>{% block title %}{% endblock %}{{ " · " if self.title() }}{{ office.name }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {# 휴대폰 '홈 화면에 추가' → 앱처럼 아이콘·전체 화면 #}
   <link rel="manifest" href="{{ url_for('web_manifest') }}">
@@ -11,7 +11,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="매물 추천">
+  <meta name="apple-mobile-web-app-title" content="{{ office.name }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f5f4a'/%3E%3Cpath d='M6 22l7-9 5 6 3-4 5 7z' fill='%23f3efe4'/%3E%3C/svg%3E">
 </head>
@@ -19,7 +19,7 @@
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}">
       <span class="brand-mark" aria-hidden="true"></span>
-      <span>토지·공장 매물 추천<small>Real Estate Recommendation Agent</small></span>
+      <span>{{ office.name }}<small>Real Estate Recommendation Agent</small></span>
     </a>
     <nav>
       {% if is_admin %}
@@ -30,7 +30,7 @@
         </form>
       {% else %}
         {% if show_inquiry %}<a href="#inquiry" class="nav-inquiry">📝 매물 접수</a>{% endif %}
-        <a href="{{ url_for('admin') }}" class="muted">관리자</a>
+        {% if not via_internet %}<a href="{{ url_for('admin') }}" class="muted">관리자</a>{% endif %}{# 인터넷 손님에게는 관리자 링크를 보이지 않음 #}
       {% endif %}
     </nav>
   </header>

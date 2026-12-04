@@ -161,12 +161,17 @@
         {% else %}
         <li class="conn-none"><span class="dot">⚪</span><span>설정된 AI 가 없습니다 - 규칙 기반으로 동작</span></li>
         {% endfor %}
+        <li><span class="dot">{{ "🟡" if ai_limit and ai_today >= ai_limit else "🟢" }}</span><span><strong>오늘 AI 사용</strong> —
+          {{ ai_today }}{% if ai_limit %} / {{ ai_limit }}회{% if ai_today >= ai_limit %} (상한 도달: 내일까지 규칙 기반){% endif %}{% else %}회 (상한 없음){% endif %}
+          <br><small class="muted">상한 바꾸기: .env 에 REA_AI_DAILY_LIMIT=숫자 (0 = 없음)</small></span></li>
       </ul>
       <h3>네트워크·서버</h3>
       <ul class="conn-list">
         <li><span class="dot">🟢</span><span><strong>웹 서버</strong> — 켜짐 ({{ started_at }}부터) · 코드 {{ code_version.split(" ")[0] }}</span></li>
         <li><span class="dot">{{ "🟢" if phone.open else "⚪" }}</span><span><strong>휴대폰 접속</strong> —
           {% if phone.open %}같은 와이파이에서 접속 가능{% if phone.urls %} <code>{{ phone.urls[0] }}</code>{% endif %}{% else %}이 PC 에서만 (--local 로 켬){% endif %}</span></li>
+        <li><span class="dot">{{ "🟢" if public_url else "⚪" }}</span><span><strong>인터넷 주소</strong> —
+          {% if public_url %}<code>{{ public_url }}</code> (QR·공유 링크가 이 주소){% else %}없음 - 와이파이 안에서만 (.env 에 REA_PUBLIC_URL){% endif %}</span></li>
         {% set db = ready.checks.database %}
         <li><span class="dot">{{ "🟢" if db.ok else "🔴" }}</span><span><strong>매물 저장소</strong> — {% if db.ok %}정상 ({{ db.ms }}ms){% else %}오류 ({{ db.error }}){% endif %}</span></li>
         {% if ready.checks.realtime is defined %}

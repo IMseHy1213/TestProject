@@ -202,6 +202,8 @@ document.querySelectorAll("a.no-match-btn").forEach(function (a) {
     var box = document.getElementById("inquiry");
     if (!box) return;
     ev.preventDefault();
+    var pop = box.closest(".inquiry-pop");  // 숨겨 둔 접수 폼이면 펼침
+    if (pop) pop.classList.add("open");
     box.scrollIntoView({ behavior: "smooth", block: "start" });
     if (history.replaceState) history.replaceState(null, "", "#inquiry");
     box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash");
@@ -224,5 +226,13 @@ document.querySelectorAll(".share-link").forEach(function (b) {
     var show = function () { if (done) done.hidden = false; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(show, function () { window.prompt("이 링크를 복사하세요", url); });
     else window.prompt("이 링크를 복사하세요", url);
+  });
+});
+
+// 위쪽 '📝 매물 접수' 버튼: 숨겨 둔 접수 폼(검색 결과·AI 상담 화면)을 펼치고 그리로 이동
+document.querySelectorAll('a[href="#inquiry"]:not(.no-match-btn)').forEach(function (a) {
+  a.addEventListener("click", function () {
+    var box = document.getElementById("inquiry"), pop = box && box.closest(".inquiry-pop");
+    if (pop) pop.classList.add("open");
   });
 });

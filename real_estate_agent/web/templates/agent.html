@@ -193,5 +193,5 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block after_office %}{% if not (turns and turns[-1].missing_kinds) %}{{ super() }}{% endif %}{% endblock %}
+{% block after_office %}{% if show_inquiry and not (turns and turns[-1].missing_kinds) %}{% include "_inquiry_pop.html" %}{% endif %}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

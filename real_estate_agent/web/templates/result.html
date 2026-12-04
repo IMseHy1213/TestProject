@@ -166,8 +166,13 @@
       <button class="btn">반영하기</button>
     </div>
   </form>
+  <p class="not-found-inquiry meta">찾으시는 매물을 남겨 주시면 새 매물이 들어오는 대로 연락드리겠습니다.</p>
+  {% if show_inquiry %}
+  {% with inquiry_prefill={"purpose": "찾아요", "message": "찾던 조건: " ~ query} %}{% include "_inquiry_form.html" %}{% endwith %}
+  {% endif %}
 </article>
 {% endif %}
 {% endblock %}
-{% block after_office %}{% if not (req and req.missing_kinds) %}{{ super() }}{% endif %}{% endblock %}
+{# 매물 접수 폼: 매물이 있으면 접어 둠(📝 매물 접수 버튼으로 펼침), 없으면 '맞는 매물이 없습니다' 칸 안에 #}
+{% block after_office %}{% if show_inquiry and item %}{% include "_inquiry_pop.html" %}{% endif %}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

@@ -76,6 +76,7 @@ class RealEstateAgent:
         self.storage = storage or Storage(settings.db_path)
         self.llm = llm if llm is not None else LLMRouter(settings.llm_providers, settings.anthropic_model,
                                                          settings.openai_model)
+        self._set_usage_file()
         # 읽은 엑셀 기억 (DB 옆 '…_filecache.json'): 바뀌지 않은 매물 파일은 다시 읽지 않아 시작이 빠름
         cache = Path(settings.db_path).with_name(Path(settings.db_path).stem + "_filecache.json")
         self.collector = LocalFolderCollector(settings.data_dir, cache_path=cache)
@@ -304,8 +305,14 @@ class RealEstateAgent:
         s.openai_model = os.getenv("OPENAI_MODEL", s.openai_model) or s.openai_model
         s.anthropic_model = os.getenv("ANTHROPIC_MODEL", s.anthropic_model) or s.anthropic_model
         self.llm = LLMRouter(s.llm_providers, s.anthropic_model, s.openai_model)
+        self._set_usage_file()
         self._llm_built_at = time.time()
         return self.llm.status()
+
+    def _set_usage_file(self) -> None:
+        """하루 AI 사용 횟수 기록 파일 (DB 옆 ai_usage.json) - 껐다 켜도 오늘 사용량을 이어서 셈."""
+        if hasattr(self.llm, "usage_file"):
+            self.llm.usage_file = Path(self.settings.db_path).with_name("ai_usage.json")
 
     def maybe_reconnect_llm(self, every_sec: int = 180) -> None:
         """AI 가 꺼져 있으면 몇 분마다 한 번씩 다시 연결 시도 (키를 고친 뒤 재시작하지 않아도 되도록)."""

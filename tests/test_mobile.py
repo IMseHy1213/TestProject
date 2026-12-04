@@ -47,7 +47,7 @@ def test_manifest_and_icons_for_home_screen(client):
     r = c.get("/manifest.webmanifest")
     assert r.status_code == 200 and r.mimetype == "application/manifest+json"
     m = json.loads(r.get_data(as_text=True))
-    assert m["display"] == "standalone" and m["short_name"] == "매물 추천" and m["start_url"] == "/"
+    assert m["display"] == "standalone" and m["short_name"] == "승산공인중개사무소" and m["start_url"] == "/"
     for icon in m["icons"]:
         assert c.get(icon["src"]).status_code == 200
     assert c.get("/static/icons/apple-touch-icon.png").status_code == 200
